@@ -1,0 +1,4047 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="description" content="StudyScape (Focus Timer v2) — Immersive aesthetic & Animedoro study timer with multi-subject tracking, Document Picture-in-Picture, IndexedDB storage, and offline support." />
+  <title>StudyScape — Focus Timer v2</title>
+  <style>
+    :root {
+      --glass-opacity: 0.28;
+      --glass-border: rgba(255, 255, 255, 0.16);
+      --glass-blur: 18px;
+      --bg-darkness: 0.36;
+      --bg-blur: 0px;
+      --timer-weight: 700;
+      --accent: #f59e0b;
+      --accent-soft: rgba(245, 158, 11, 0.22);
+      --accent-glow: rgba(245, 158, 11, 0.45);
+      --text-primary: #f8fafc;
+      --text-secondary: rgba(248, 250, 252, 0.78);
+      --text-muted: rgba(248, 250, 252, 0.56);
+      --danger: #f87171;
+      --success: #34d399;
+      --radius-xl: 24px;
+      --radius-lg: 16px;
+      --radius-md: 12px;
+      --radius-sm: 8px;
+      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      --font-anime: "Trebuchet MS", "Avenir Next Rounded", "Quicksand", "SF Pro Rounded", system-ui, sans-serif;
+      --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100%;
+      width: 100%;
+      font-family: var(--font-sans);
+      color: var(--text-primary);
+      background-color: #090d16;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Full-Screen Scenic Layer */
+    #scene-layer {
+      position: fixed;
+      inset: -16px;
+      z-index: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transform: scale(1.03);
+      filter: blur(var(--bg-blur));
+      transition: filter 0.3s ease;
+    }
+
+    #scene-canvas, #custom-bg-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    #custom-bg-img {
+      display: none;
+    }
+
+    #scene-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 42%, rgba(9, 13, 22, calc(var(--bg-darkness) * 0.65)) 0%, rgba(9, 13, 22, var(--bg-darkness)) 100%);
+      transition: background 0.25s ease;
+    }
+
+    /* Main Application Shell */
+    .app-shell {
+      position: relative;
+      z-index: 2;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: clamp(14px, 2.2vw, 28px);
+      max-width: 1280px;
+      margin: 0 auto;
+      gap: 18px;
+    }
+
+    /* Glassmorphism Utilities */
+    .glass {
+      background: rgba(15, 23, 42, var(--glass-opacity));
+      backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+      -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+      border: 1px solid var(--glass-border);
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .glass-subtle {
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.75));
+      backdrop-filter: blur(calc(var(--glass-blur) * 0.8)) saturate(125%);
+      -webkit-backdrop-filter: blur(calc(var(--glass-blur) * 0.8)) saturate(125%);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    /* Header Bar */
+    .top-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px;
+      border-radius: 999px;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .brand-title {
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+    }
+
+    .brand-badge {
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
+
+    /* Navigation Tabs (Categories + Overview) */
+    .nav-strip {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px;
+      border-radius: 999px;
+      overflow-x: auto;
+      max-width: 100%;
+      scrollbar-width: none;
+    }
+
+    .nav-strip::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.86rem;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.2s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text-primary);
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .tab-btn.active {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.28);
+      color: #ffffff;
+      font-weight: 600;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+    }
+
+    .tab-btn.overview-tab.active {
+      background: var(--accent-soft);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fde68a;
+    }
+
+    .tab-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .tab-add-btn {
+      appearance: none;
+      border: 1px dashed rgba(255, 255, 255, 0.28);
+      background: transparent;
+      color: var(--text-secondary);
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 1.1rem;
+      transition: all 0.2s ease;
+    }
+
+    .tab-add-btn:hover {
+      background: rgba(255, 255, 255, 0.14);
+      color: #fff;
+      border-style: solid;
+    }
+
+    /* Top Right Utility Controls */
+    .utility-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .icon-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.9));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text-primary);
+      height: 40px;
+      padding: 0 13px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 0.83rem;
+      font-weight: 500;
+      transition: all 0.2s ease;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+    }
+
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.32);
+      transform: translateY(-1px);
+    }
+
+    .icon-btn:active {
+      transform: translateY(0);
+    }
+
+    .icon-btn svg {
+      width: 17px;
+      height: 17px;
+      flex-shrink: 0;
+    }
+
+    /* Main Focus Stage */
+    .stage-container {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    #focus-view {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+      text-align: center;
+    }
+
+    /* Category Header & Actions */
+    .category-header-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 16px;
+      border-radius: 999px;
+    }
+
+    .category-title-text {
+      font-size: 0.96rem;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .mini-action-btn {
+      appearance: none;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-secondary);
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .mini-action-btn:hover {
+      background: rgba(255, 255, 255, 0.22);
+      color: #fff;
+    }
+
+    .mini-action-btn.danger:hover {
+      background: rgba(248, 113, 113, 0.28);
+      color: #fecaca;
+    }
+
+    /* Mode Switcher */
+    .mode-switcher {
+      display: inline-flex;
+      padding: 4px;
+      border-radius: 999px;
+      gap: 4px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .mode-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 7px 16px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .mode-btn.active {
+      background: rgba(255, 255, 255, 0.2);
+      color: #fff;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.2);
+    }
+
+    /* Animedoro Phase Pills */
+    .animedoro-phase-bar {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .phase-pill {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.8));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+
+    .phase-pill:hover {
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+    }
+
+    .phase-pill.active-focus {
+      background: rgba(244, 114, 182, 0.26);
+      border-color: rgba(244, 114, 182, 0.65);
+      color: #fbcfe8;
+      box-shadow: 0 0 18px rgba(244, 114, 182, 0.28);
+    }
+
+    .phase-pill.active-anime {
+      background: rgba(56, 189, 248, 0.26);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #bae6fd;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.28);
+    }
+
+    .episode-counter-pill {
+      font-size: 0.78rem;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #fde68a;
+      font-weight: 600;
+    }
+
+    /* Prominent Hero Timer Digits */
+    .timer-hero {
+      position: relative;
+      padding: 8px 20px;
+      user-select: none;
+    }
+
+    .timer-digits {
+      font-size: clamp(4.4rem, 15vw, 8.8rem);
+      font-weight: var(--timer-weight);
+      line-height: 1;
+      letter-spacing: -0.03em;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+      text-shadow:
+        0 4px 24px rgba(0, 0, 0, 0.65),
+        0 1px 3px rgba(0, 0, 0, 0.85),
+        0 0 60px rgba(0, 0, 0, 0.35);
+      transition: font-weight 0.2s ease, transform 0.2s ease;
+    }
+
+    .timer-status-label {
+      margin-top: 8px;
+      font-size: 0.86rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+      font-weight: 500;
+    }
+
+    /* Presets & Custom Duration */
+    .presets-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .preset-chip {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.85));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--text-secondary);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+
+    .preset-chip:hover {
+      background: rgba(255, 255, 255, 0.18);
+      color: #fff;
+    }
+
+    .preset-chip.active {
+      background: var(--accent-soft);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #fde68a;
+      font-weight: 600;
+    }
+
+    .custom-duration-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 6px 3px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.85));
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+
+    .custom-duration-box input {
+      width: 52px;
+      background: transparent;
+      border: none;
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 600;
+      text-align: center;
+      outline: none;
+    }
+
+    .custom-duration-box input::placeholder {
+      color: var(--text-muted);
+      font-weight: 400;
+    }
+
+    .custom-duration-box button {
+      appearance: none;
+      border: none;
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .custom-duration-box button:hover {
+      background: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Primary Transport Controls */
+    .transport-controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .btn-primary {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.32);
+      background: linear-gradient(135deg, rgba(245, 158, 11, 0.92), rgba(217, 119, 6, 0.92));
+      color: #0f172a;
+      font-family: inherit;
+      font-size: 1.02rem;
+      font-weight: 700;
+      padding: 14px 36px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      box-shadow: 0 10px 28px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+      transition: all 0.2s ease;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 14px 34px rgba(245, 158, 11, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    }
+
+    .btn-primary.running {
+      background: rgba(255, 255, 255, 0.22);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.35);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3);
+    }
+
+    .btn-secondary {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: rgba(15, 23, 42, calc(var(--glass-opacity) * 0.95));
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 0.92rem;
+      font-weight: 600;
+      padding: 13px 22px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: all 0.2s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.18);
+      border-color: rgba(255, 255, 255, 0.34);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    /* Quick Metrics Strip */
+    .metrics-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      width: 100%;
+      margin-top: 4px;
+    }
+
+    .metric-card {
+      padding: 14px 16px;
+      border-radius: var(--radius-lg);
+      text-align: center;
+    }
+
+    .metric-value {
+      font-size: 1.32rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #ffffff;
+    }
+
+    .metric-label {
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      margin-top: 3px;
+      letter-spacing: 0.02em;
+    }
+
+    /* Category Recent History Card */
+    .category-history-card {
+      width: 100%;
+      border-radius: var(--radius-xl);
+      padding: 16px 20px;
+      text-align: left;
+    }
+
+    .card-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .text-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 500;
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: all 0.15s ease;
+    }
+
+    .text-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff;
+    }
+
+    .text-btn.danger {
+      color: #fca5a5;
+    }
+
+    .text-btn.danger:hover {
+      background: rgba(248, 113, 113, 0.2);
+      color: #fecaca;
+    }
+
+    .session-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 220px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+
+    .session-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.85rem;
+    }
+
+    .session-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .session-badge {
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .session-duration {
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: #fde68a;
+    }
+
+    .session-time {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 18px 12px;
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+
+    /* =========================================================================
+       FLOCUS ANIMEDORO APPEARANCE SKIN (body.theme-animedoro)
+    ========================================================================= */
+    body.theme-animedoro {
+      --accent: #f472b6;
+      --accent-soft: rgba(244, 114, 182, 0.24);
+      --accent-glow: rgba(244, 114, 182, 0.55);
+      --glass-border: rgba(251, 207, 232, 0.28);
+    }
+
+    body.theme-animedoro .glass {
+      background: linear-gradient(145deg, rgba(38, 22, 58, calc(var(--glass-opacity) + 0.06)), rgba(22, 18, 42, var(--glass-opacity)));
+      border-color: rgba(251, 207, 232, 0.25);
+      box-shadow: 0 20px 50px rgba(15, 8, 30, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    }
+
+    body.theme-animedoro .glass-subtle {
+      background: rgba(36, 20, 56, calc(var(--glass-opacity) * 0.82));
+      border-color: rgba(251, 207, 232, 0.2);
+    }
+
+    body.theme-animedoro .timer-digits {
+      font-family: var(--font-anime);
+      letter-spacing: -0.01em;
+      background: linear-gradient(180deg, #ffffff 30%, #fbcfe8 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 6px 24px rgba(244, 114, 182, 0.35)) drop-shadow(0 2px 6px rgba(0, 0, 0, 0.8));
+    }
+
+    body.theme-animedoro .timer-status-label {
+      color: #fbcfe8;
+      letter-spacing: 0.14em;
+    }
+
+    body.theme-animedoro .btn-primary {
+      background: linear-gradient(135deg, #f472b6, #c084fc);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.45);
+      box-shadow: 0 10px 28px rgba(244, 114, 182, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+    }
+
+    body.theme-animedoro .btn-primary:hover {
+      box-shadow: 0 14px 36px rgba(244, 114, 182, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    }
+
+    body.theme-animedoro .btn-primary.running {
+      background: rgba(244, 114, 182, 0.24);
+      border-color: rgba(251, 207, 232, 0.45);
+    }
+
+    body.theme-animedoro .preset-chip.active {
+      background: rgba(244, 114, 182, 0.26);
+      border-color: rgba(244, 114, 182, 0.65);
+      color: #fbcfe8;
+    }
+
+    body.theme-animedoro .brand-badge {
+      background: rgba(244, 114, 182, 0.25);
+      color: #fbcfe8;
+    }
+
+    /* Overview / Dashboard View */
+    #overview-view {
+      display: none;
+      width: 100%;
+      max-width: 1040px;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .dashboard-grid-top {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+
+    .stat-box {
+      padding: 18px 20px;
+      border-radius: var(--radius-xl);
+    }
+
+    .stat-box-label {
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+
+    .stat-box-val {
+      font-size: 1.65rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .dashboard-columns {
+      display: grid;
+      grid-template-columns: 1fr 1.35fr;
+      gap: 18px;
+    }
+
+    .panel-card {
+      padding: 20px;
+      border-radius: var(--radius-xl);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .breakdown-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .breakdown-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.05);
+    }
+
+    .breakdown-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.88rem;
+    }
+
+    .breakdown-name {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 600;
+    }
+
+    .archived-tag {
+      font-size: 0.7rem;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      color: var(--text-muted);
+    }
+
+    .progress-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    /* Footer */
+    .bottom-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .privacy-note {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: 999px;
+    }
+
+    /* Drawer / Modal Overlay */
+    .drawer-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(4, 7, 15, 0.58);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .drawer-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .settings-drawer {
+      position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 50;
+      width: min(440px, 100vw);
+      background: rgba(13, 19, 34, 0.9);
+      backdrop-filter: blur(26px) saturate(150%);
+      -webkit-backdrop-filter: blur(26px) saturate(150%);
+      border-left: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 24px;
+      overflow-y: auto;
+      transform: translateX(102%);
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .settings-drawer.open {
+      transform: translateX(0);
+    }
+
+    .drawer-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    }
+
+    .drawer-title {
+      font-size: 1.15rem;
+      font-weight: 700;
+    }
+
+    .setting-group {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .setting-group-title {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    /* Appearance Skin Selector */
+    .skin-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .skin-card {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      text-align: left;
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-family: inherit;
+      transition: all 0.18s ease;
+    }
+
+    .skin-card:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .skin-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+    }
+
+    .skin-card-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .skin-card-desc {
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      line-height: 1.35;
+    }
+
+    /* Scene Grid */
+    .scene-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .scene-card {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: var(--radius-md);
+      padding: 10px;
+      text-align: left;
+      color: var(--text-primary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 500;
+      transition: all 0.18s ease;
+    }
+
+    .scene-card:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .scene-card.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: #fde68a;
+      font-weight: 600;
+    }
+
+    .scene-swatch {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      flex-shrink: 0;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+    }
+
+    /* Sliders & Toggles */
+    .control-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .control-label-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      color: var(--text-secondary);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: var(--radius-md);
+      background: rgba(255, 255, 255, 0.06);
+      font-size: 0.88rem;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider-pill {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background-color: rgba(255, 255, 255, 0.2);
+      transition: 0.2s;
+      border-radius: 999px;
+    }
+
+    .slider-pill::before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: 0.2s;
+      border-radius: 50%;
+    }
+
+    .switch input:checked + .slider-pill {
+      background-color: var(--accent);
+    }
+
+    .switch input:checked + .slider-pill::before {
+      transform: translateX(20px);
+    }
+
+    .file-upload-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-outline {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+      color: var(--text-primary);
+      padding: 9px 14px;
+      border-radius: var(--radius-sm);
+      font-family: inherit;
+      font-size: 0.83rem;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: all 0.18s ease;
+    }
+
+    .btn-outline:hover {
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    /* Dialog Modal */
+    .modal-dialog {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) scale(0.96);
+      z-index: 60;
+      width: min(460px, 92vw);
+      background: rgba(15, 23, 42, 0.94);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: var(--radius-xl);
+      padding: 24px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .modal-dialog.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, -50%) scale(1);
+    }
+
+    .modal-title {
+      font-size: 1.08rem;
+      font-weight: 700;
+    }
+
+    .modal-body {
+      font-size: 0.88rem;
+      line-height: 1.55;
+      color: var(--text-secondary);
+    }
+
+    .modal-input {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: var(--radius-sm);
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.92rem;
+      outline: none;
+    }
+
+    .modal-input:focus {
+      border-color: var(--accent);
+    }
+
+    .color-picker-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    .color-swatch-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      cursor: pointer;
+    }
+
+    .color-swatch-btn.selected {
+      border-color: #ffffff;
+      transform: scale(1.12);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    /* Toast Notification */
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      z-index: 70;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.84rem;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      max-width: 90vw;
+      text-align: center;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 900px) {
+      .dashboard-grid-top {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .dashboard-columns {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .metrics-strip {
+        grid-template-columns: 1fr;
+      }
+      .btn-label-hide-sm {
+        display: none;
+      }
+      .icon-btn {
+        padding: 0 11px;
+      }
+      .timer-digits {
+        font-size: clamp(3.6rem, 18vw, 5.4rem);
+      }
+    }
+
+    /* ===== Focus mode: clutter-free while the timer runs ===== */
+    .top-bar, .transport-controls, .category-header-pill { transition: opacity 0.6s ease; }
+    body.focus-mode .brand,
+    body.focus-mode .nav-strip,
+    body.focus-mode #animedoro-quick-btn,
+    body.focus-mode .category-header-pill .mini-action-btn,
+    body.focus-mode .mode-switcher,
+    body.focus-mode #animedoro-phase-bar,
+    body.focus-mode #presets-container,
+    body.focus-mode .metrics-strip,
+    body.focus-mode .category-history-card,
+    body.focus-mode .bottom-bar { display: none !important; }
+    body.focus-mode .top-bar { justify-content: flex-end; }
+    body.focus-mode .timer-digits { font-size: clamp(5.2rem, 21vw, 14rem); }
+    body.focus-mode .timer-hero { animation: focusIn 0.6s ease both; }
+    @keyframes focusIn { from { opacity: 0.6; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+    body.focus-mode.idle { cursor: none; }
+    body.focus-mode.idle .top-bar,
+    body.focus-mode.idle .transport-controls,
+    body.focus-mode.idle .category-header-pill { opacity: 0; pointer-events: none; }
+
+    .set-select, .set-number {
+      width: 100%; padding: 8px 10px; border-radius: 10px; font: inherit; font-size: 0.88rem;
+      background: rgba(15,23,42,0.6); color: #fff; border: 1px solid rgba(255,255,255,0.2);
+    }
+    .set-select option { background: #0f172a; color: #fff; }
+    .set-label { font-size: 0.8rem; color: var(--text-secondary); margin: 8px 0 4px; display: block; }
+
+    /* ===== Solid colour background ===== */
+    .solid-row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+    .solid-swatch {
+      width: 30px; height: 30px; border-radius: 50%; cursor: pointer; padding: 0;
+      border: 2px solid rgba(255,255,255,0.28); transition: transform 0.15s ease;
+    }
+    .solid-swatch:hover { transform: scale(1.1); }
+    .solid-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    #solid-color-input { width: 38px; height: 32px; border: none; background: none; cursor: pointer; padding: 0; }
+    body.light-bg .timer-digits { color: #0f172a; text-shadow: none; }
+    body.light-bg .timer-status-label, body.light-bg .category-title-text { color: #0f172a; text-shadow: none; }
+  </style>
+</head>
+<body>
+  <!-- Full-Screen Scenic Background -->
+  <div id="scene-layer" aria-hidden="true">
+    <canvas id="scene-canvas"></canvas>
+    <img id="custom-bg-img" alt="" />
+  </div>
+  <div id="scene-overlay" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- Top Header & Navigation -->
+    <header class="top-bar">
+      <div class="brand glass-subtle">
+        <span class="brand-dot"></span>
+        <span class="brand-title">StudyScape</span>
+        <span class="brand-badge" id="brand-mode-badge">Focus v2</span>
+      </div>
+
+      <nav class="nav-strip glass" aria-label="Study categories and dashboard">
+        <div id="category-tabs-container" style="display:flex;align-items:center;gap:6px;"></div>
+        <button type="button" class="tab-add-btn" id="add-category-btn" title="Add new category" aria-label="Add new category">+</button>
+        <button type="button" class="tab-btn overview-tab" id="overview-tab-btn" aria-label="Overview Dashboard">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          Overview
+        </button>
+      </nav>
+
+      <div class="utility-actions">
+        <button type="button" class="icon-btn" id="animedoro-quick-btn" title="Toggle Flocus Animedoro Aesthetic & Workflow" aria-label="Toggle Animedoro Style">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"/></svg>
+          <span class="btn-label-hide-sm" id="animedoro-quick-label">Animedoro</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="pip-btn" title="Open floating Picture-in-Picture mini timer" aria-label="Open Picture-in-Picture mini timer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><rect x="12" y="9" width="8" height="6" rx="1" fill="currentColor" fill-opacity="0.25"/></svg>
+          <span class="btn-label-hide-sm">Mini PiP</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="fullscreen-btn" title="Enter fullscreen" aria-label="Enter fullscreen">
+          <svg id="fullscreen-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          <span class="btn-label-hide-sm" id="fullscreen-label">Fullscreen</span>
+        </button>
+
+        <button type="button" class="icon-btn" id="settings-btn" title="Appearance and data settings" aria-label="Open settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="btn-label-hide-sm">Settings</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="stage-container">
+      <!-- Category Timer View -->
+      <section id="focus-view" aria-label="Study Timer">
+        <div class="category-header-pill glass-subtle">
+          <span class="tab-dot" id="active-cat-dot"></span>
+          <span class="category-title-text" id="active-cat-name">Pathology</span>
+          <button type="button" class="mini-action-btn" id="rename-cat-btn" title="Rename category" aria-label="Rename category">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          </button>
+          <button type="button" class="mini-action-btn danger" id="delete-cat-btn" title="Delete category" aria-label="Delete category">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+          </button>
+        </div>
+
+        <div class="mode-switcher glass-subtle" role="tablist" aria-label="Timer Mode">
+          <button type="button" class="mode-btn active" id="mode-countdown-btn" role="tab" aria-selected="true">Countdown</button>
+          <button type="button" class="mode-btn" id="mode-animedoro-btn" role="tab" aria-selected="false">Animedoro (40/20)</button>
+          <button type="button" class="mode-btn" id="mode-stopwatch-btn" role="tab" aria-selected="false">Stopwatch</button>
+        </div>
+
+        <!-- Animedoro Phase Switcher (Focus vs Anime Episode Break) -->
+        <div class="animedoro-phase-bar" id="animedoro-phase-bar">
+          <button type="button" class="phase-pill active-focus" id="phase-study-btn">
+            <span>Focus Sprint (40m)</span>
+          </button>
+          <button type="button" class="phase-pill" id="phase-anime-btn">
+            <span>Anime Episode Break (20m)</span>
+          </button>
+          <span class="episode-counter-pill" id="anime-ep-badge">Episodes Earned: 0</span>
+        </div>
+
+        <div class="timer-hero">
+          <div class="timer-digits" id="timer-display" aria-live="off">25:00</div>
+          <div class="timer-status-label" id="timer-status-text">Ready to focus</div>
+        </div>
+
+        <div class="presets-row" id="presets-container">
+          <button type="button" class="preset-chip" data-mins="15">15m</button>
+          <button type="button" class="preset-chip active" data-mins="25">25m</button>
+          <button type="button" class="preset-chip" data-mins="40">40m (Anime Focus)</button>
+          <button type="button" class="preset-chip" data-mins="45">45m</button>
+          <button type="button" class="preset-chip" data-mins="60">60m</button>
+          <button type="button" class="preset-chip" data-mins="90">90m</button>
+          <div class="custom-duration-box">
+            <input type="number" id="custom-minutes-input" min="1" max="600" placeholder="Custom" aria-label="Custom duration in minutes" />
+            <button type="button" id="set-custom-duration-btn">Set</button>
+          </div>
+        </div>
+
+        <div class="transport-controls">
+          <button type="button" class="btn-primary" id="start-pause-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+            <span id="start-pause-label">Start</span>
+          </button>
+          <button type="button" class="btn-secondary" id="complete-session-btn" style="display:none;" title="Finish and log elapsed time now">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polyline points="20 6 9 17 4 12"/></svg>
+            Log Session
+          </button>
+          <button type="button" class="btn-secondary" id="reset-btn">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+            Reset
+          </button>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="metric-card glass">
+            <div class="metric-value" id="metric-today">0m</div>
+            <div class="metric-label">Focused Today (All)</div>
+          </div>
+          <div class="metric-card glass">
+            <div class="metric-value" id="metric-cat-time">0m</div>
+            <div class="metric-label" id="metric-cat-time-label">Pathology Total</div>
+          </div>
+          <div class="metric-card glass">
+            <div class="metric-value" id="metric-cat-sessions">0</div>
+            <div class="metric-label" id="metric-cat-sessions-label">Pathology Sessions</div>
+          </div>
+        </div>
+
+        <div class="category-history-card glass">
+          <div class="card-header-row">
+            <span class="card-title" id="cat-history-heading">Recent Sessions — Pathology</span>
+            <button type="button" class="text-btn danger" id="clear-cat-history-btn">Clear Category History</button>
+          </div>
+          <div class="session-list" id="cat-session-list"></div>
+        </div>
+      </section>
+
+      <!-- Overview / Dashboard View -->
+      <section id="overview-view" aria-label="Overall Focus Dashboard">
+        <div class="dashboard-grid-top">
+          <div class="stat-box glass">
+            <div class="stat-box-label">Total Focused Time</div>
+            <div class="stat-box-val" id="dash-total-time">0m</div>
+          </div>
+          <div class="stat-box glass">
+            <div class="stat-box-label">Focused Today</div>
+            <div class="stat-box-val" id="dash-today-time">0m</div>
+          </div>
+          <div class="stat-box glass">
+            <div class="stat-box-label">Total Completed Sessions</div>
+            <div class="stat-box-val" id="dash-total-sessions">0</div>
+          </div>
+          <div class="stat-box glass">
+            <div class="stat-box-label">Active Subjects</div>
+            <div class="stat-box-val" id="dash-active-cats">5</div>
+          </div>
+        </div>
+
+        <div class="dashboard-columns">
+          <div class="panel-card glass">
+            <div class="card-header-row">
+              <span class="card-title">Subject / Activity Breakdown</span>
+            </div>
+            <div class="breakdown-list" id="dash-breakdown-list"></div>
+          </div>
+
+          <div class="panel-card glass">
+            <div class="card-header-row">
+              <span class="card-title">All Recorded Sessions</span>
+              <button type="button" class="text-btn danger" id="clear-all-history-btn">Clear All History</button>
+            </div>
+            <div class="session-list" id="dash-all-sessions-list" style="max-height:360px;"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Privacy & Status Footer -->
+    <footer class="bottom-bar">
+      <div class="privacy-note glass-subtle">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        <span>100% Local Storage — Data stays on this browser/device and never leaves your computer.</span>
+      </div>
+      <div>
+        <button type="button" class="text-btn" id="compat-info-btn">Browser &amp; iPad Compatibility</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Settings Drawer -->
+  <div class="drawer-backdrop" id="drawer-backdrop"></div>
+  <aside class="settings-drawer" id="settings-drawer" aria-label="Appearance and Data Settings">
+    <div class="drawer-header">
+      <h2 class="drawer-title">Appearance &amp; Settings</h2>
+      <button type="button" class="mini-action-btn" id="close-settings-btn" aria-label="Close settings">✕</button>
+    </div>
+
+    <!-- Appearance Style / Skin -->
+    <div class="setting-group">
+      <div class="setting-group-title">Visual Theme Style</div>
+      <div class="skin-grid" id="skin-grid">
+        <button type="button" class="skin-card active" data-skin="classic">
+          <span class="skin-card-title">StudyScape Classic</span>
+          <span class="skin-card-desc">Warm amber glassmorphism &amp; clean studio typography.</span>
+        </button>
+        <button type="button" class="skin-card" data-skin="animedoro">
+          <span class="skin-card-title">Flocus Animedoro</span>
+          <span class="skin-card-desc">Sakura-violet glow, rounded anime digits &amp; 40/20 cycle.</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Startup Defaults -->
+    <div class="setting-group">
+      <div class="setting-group-title">Startup Defaults</div>
+      <label class="set-label" for="start-skin">Default theme</label>
+      <select class="set-select" id="start-skin">
+        <option value="">Last used</option><option value="classic">StudyScape Classic</option><option value="animedoro">Flocus Animedoro</option>
+      </select>
+      <label class="set-label" for="start-scene">Default background</label>
+      <select class="set-select" id="start-scene"><option value="">Last used</option><option value="rainy-evening">Rainy Evening</option><option value="sakura-twilight">Sakura Twilight</option><option value="midnight">Midnight Study</option><option value="forest">Misty Forest</option><option value="mountains">Alpine Peaks</option><option value="cosmos">Deep Cosmos</option><option value="warm-dusk">Warm Dusk</option><option value="anime-sky">Anime Sky</option><option value="anime-sunset">Anime Sunset</option><option value="tokyo-night">Tokyo Night</option><option value="solid">Solid Colour</option></select>
+      <label class="set-label" for="start-mode">Default timer mode</label>
+      <select class="set-select" id="start-mode">
+        <option value="countdown">Countdown</option><option value="animedoro">Animedoro (40/20)</option><option value="stopwatch">Stopwatch</option>
+      </select>
+      <label class="set-label" for="start-minutes">Default countdown length (minutes)</label>
+      <input type="number" class="set-number" id="start-minutes" min="1" max="600" />
+      <p style="font-size:0.78rem;color:var(--text-muted);margin-top:8px;">Applied every time the app opens. Solid colour uses the colour picked below.</p>
+    </div>
+
+    <!-- Scenic Backgrounds -->
+    <div class="setting-group">
+      <div class="setting-group-title">Aesthetic Background Scene</div>
+      <div class="scene-grid" id="scene-grid">
+        <button type="button" class="scene-card" data-scene="anime-sky">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#2f7de1,#d9f1ff);"></span>
+          <span>Anime Sky</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="anime-sunset">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#8a3a9c,#ffc27a);"></span>
+          <span>Anime Sunset</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="tokyo-night">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#0a0f2c,#f08a8a);"></span>
+          <span>Tokyo Night</span>
+        </button>
+        <button type="button" class="scene-card active" data-scene="rainy-evening">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#1e293b,#f59e0b);"></span>
+          <span>Rainy Evening</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="sakura-twilight">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#3b1d5e,#f472b6);"></span>
+          <span>Sakura Twilight</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="midnight">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#090d16,#38bdf8);"></span>
+          <span>Midnight Study</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="forest">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#064e3b,#34d399);"></span>
+          <span>Misty Forest</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="mountains">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#1e1b4b,#818cf8);"></span>
+          <span>Alpine Peaks</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="cosmos">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#0f0c29,#c084fc);"></span>
+          <span>Deep Cosmos</span>
+        </button>
+        <button type="button" class="scene-card" data-scene="warm-dusk">
+          <span class="scene-swatch" style="background:linear-gradient(135deg,#4c1d95,#fb7185);"></span>
+          <span>Warm Dusk</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Solid Colour Background -->
+    <div class="setting-group">
+      <div class="setting-group-title">Solid Colour Background</div>
+      <div class="solid-row" id="solid-row">
+        <button type="button" class="solid-swatch" data-color="#0f172a" style="background:#0f172a;" aria-label="Solid colour #0f172a"></button>
+        <button type="button" class="solid-swatch" data-color="#1e293b" style="background:#1e293b;" aria-label="Solid colour #1e293b"></button>
+        <button type="button" class="solid-swatch" data-color="#111111" style="background:#111111;" aria-label="Solid colour #111111"></button>
+        <button type="button" class="solid-swatch" data-color="#3b1d5e" style="background:#3b1d5e;" aria-label="Solid colour #3b1d5e"></button>
+        <button type="button" class="solid-swatch" data-color="#064e3b" style="background:#064e3b;" aria-label="Solid colour #064e3b"></button>
+        <button type="button" class="solid-swatch" data-color="#7c2d12" style="background:#7c2d12;" aria-label="Solid colour #7c2d12"></button>
+        <button type="button" class="solid-swatch" data-color="#be185d" style="background:#be185d;" aria-label="Solid colour #be185d"></button>
+        <button type="button" class="solid-swatch" data-color="#0e7490" style="background:#0e7490;" aria-label="Solid colour #0e7490"></button>
+        <button type="button" class="solid-swatch" data-color="#f1f5f9" style="background:#f1f5f9;" aria-label="Solid colour #f1f5f9"></button>
+        <button type="button" class="solid-swatch" data-color="#fef3c7" style="background:#fef3c7;" aria-label="Solid colour #fef3c7"></button>
+        <input type="color" id="solid-color-input" value="#1e293b" aria-label="Pick any solid colour" title="Pick any colour" />
+      </div>
+    </div>
+
+    <!-- Custom Background Upload -->
+    <div class="setting-group">
+      <div class="setting-group-title">Custom Wallpaper (Saved in IndexedDB)</div>
+      <div class="file-upload-row">
+        <label class="btn-outline" style="cursor:pointer;">
+          <input type="file" id="bg-upload-input" accept="image/*" style="display:none;" />
+          Upload Image
+        </label>
+        <button type="button" class="btn-outline" id="remove-custom-bg-btn" style="display:none;">Remove Custom Image</button>
+      </div>
+    </div>
+
+    <!-- Visual Sliders -->
+    <div class="setting-group">
+      <div class="setting-group-title">Atmosphere &amp; Readability</div>
+
+      <div class="control-row">
+        <div class="control-label-row">
+          <span>Background Darkness</span>
+          <span id="val-darkness">36%</span>
+        </div>
+        <input type="range" id="slider-darkness" min="0" max="80" value="36" />
+      </div>
+
+      <div class="control-row">
+        <div class="control-label-row">
+          <span>Background Blur</span>
+          <span id="val-blur">0px</span>
+        </div>
+        <input type="range" id="slider-blur" min="0" max="24" value="0" />
+      </div>
+
+      <div class="control-row">
+        <div class="control-label-row">
+          <span>Glass Panel Opacity</span>
+          <span id="val-glass">28%</span>
+        </div>
+        <input type="range" id="slider-glass" min="8" max="75" value="28" />
+      </div>
+
+      <div class="control-row">
+        <div class="control-label-row">
+          <span>Timer Font Weight</span>
+          <span id="val-weight">700</span>
+        </div>
+        <input type="range" id="slider-weight" min="300" max="800" step="100" value="700" />
+      </div>
+    </div>
+
+    <!-- Audio & Behavior -->
+    <div class="setting-group">
+      <div class="setting-group-title">Sound &amp; Alerts</div>
+      <div class="toggle-row">
+        <span>Completion Chime Sound</span>
+        <label class="switch">
+          <input type="checkbox" id="toggle-sound" checked />
+          <span class="slider-pill"></span>
+        </label>
+      </div>
+      <label class="set-label" for="sound-type">Completion sound</label>
+      <select class="set-select" id="sound-type"><option value="chime">Classic Chime</option><option value="harp">Harp Arpeggio</option><option value="marimba">Marimba</option><option value="soft">Soft Pop</option><option value="bell">Temple Bell</option><option value="bowl">Singing Bowl</option><option value="digital">Digital Beeps</option><option value="alarm">Alarm Clock</option></select>
+      <label class="set-label" for="sound-repeat">Repeat</label>
+      <select class="set-select" id="sound-repeat"><option value="1">Once</option><option value="2">Twice</option><option value="3">Three times</option></select>
+      <div class="control-row">
+        <div class="control-label-row"><span>Volume</span><span id="val-volume">70%</span></div>
+        <input type="range" id="slider-volume" min="0" max="100" value="70" />
+      </div>
+      <button type="button" class="btn-outline" id="test-sound-btn">Preview Sound</button>
+    </div>
+
+    <!-- Backup & Data Portability -->
+    <div class="setting-group">
+      <div class="setting-group-title">Backup &amp; Export (Local Device Storage)</div>
+      <p style="font-size:0.8rem;color:var(--text-muted);line-height:1.45;">
+        Your history, categories, and settings are stored locally in this browser. Export a JSON backup to transfer data to another browser or device.
+      </p>
+      <div class="file-upload-row">
+        <button type="button" class="btn-outline" id="export-json-btn">Export JSON Backup</button>
+        <label class="btn-outline" style="cursor:pointer;">
+          <input type="file" id="import-json-input" accept="application/json,.json" style="display:none;" />
+          Import JSON
+        </label>
+        <button type="button" class="btn-outline" id="export-csv-btn">Export CSV History</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Reusable Dialog Modal -->
+  <div class="modal-dialog" id="app-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <h3 class="modal-title" id="modal-title">Title</h3>
+    <div class="modal-body" id="modal-body"></div>
+    <div id="modal-extra"></div>
+    <div class="modal-actions" id="modal-actions"></div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* =========================================================================
+         1. INDEXEDDB WRAPPER FOR ROBUST CUSTOM IMAGE & STATE BACKUP
+      ========================================================================= */
+      const DB_NAME = "StudyScapeFocusDB_v2";
+      const DB_VERSION = 1;
+      const STORE_ASSETS = "assets";
+
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          if (!("indexedDB" in window)) {
+            reject(new Error("IndexedDB not supported"));
+            return;
+          }
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            if (!db.objectStoreNames.contains(STORE_ASSETS)) {
+              db.createObjectStore(STORE_ASSETS);
+            }
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function saveAssetToDB(key, blobOrDataUrl) {
+        try {
+          const db = await openDB();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_ASSETS, "readwrite");
+            tx.objectStore(STORE_ASSETS).put(blobOrDataUrl, key);
+            tx.oncomplete = () => resolve(true);
+            tx.onerror = () => reject(tx.error);
+          });
+        } catch (err) {
+          console.warn("IndexedDB save fallback:", err);
+          return false;
+        }
+      }
+
+      async function loadAssetFromDB(key) {
+        try {
+          const db = await openDB();
+          return new Promise((resolve, reject) => {
+            const tx = db.transaction(STORE_ASSETS, "readonly");
+            const req = tx.objectStore(STORE_ASSETS).get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => reject(req.error);
+          });
+        } catch (err) {
+          return null;
+        }
+      }
+
+      async function deleteAssetFromDB(key) {
+        try {
+          const db = await openDB();
+          return new Promise((resolve) => {
+            const tx = db.transaction(STORE_ASSETS, "readwrite");
+            tx.objectStore(STORE_ASSETS).delete(key);
+            tx.oncomplete = () => resolve(true);
+          });
+        } catch (err) {
+          return false;
+        }
+      }
+
+      /* =========================================================================
+         2. APPLICATION STATE & PERSISTENCE
+      ========================================================================= */
+      const STORAGE_KEY = "studyscape_v2_state";
+
+      const DEFAULT_CATEGORIES = [
+        { id: "cat-pathology", name: "Pathology", color: "#f59e0b" },
+        { id: "cat-pharmacology", name: "Pharmacology", color: "#38bdf8" },
+        { id: "cat-microbiology", name: "Microbiology", color: "#34d399" },
+        { id: "cat-reading", name: "Personal reading", color: "#c084fc" },
+        { id: "cat-research", name: "Research", color: "#fb7185" }
+      ];
+
+      const COLOR_PALETTE = [
+        "#f59e0b", "#38bdf8", "#34d399", "#c084fc",
+        "#fb7185", "#f97316", "#2dd4bf", "#818cf8"
+      ];
+
+      const DEFAULT_SETTINGS = {
+        skin: "classic", // 'classic' | 'animedoro'
+        scene: "rainy-evening",
+        hasCustomBg: false,
+        darkness: 36,
+        blur: 0,
+        glassOpacity: 28,
+        timerWeight: 700,
+        soundEnabled: true,
+        solidColor: "#1e293b",
+        soundType: "chime",
+        soundVolume: 70,
+        soundRepeat: 1,
+        startSkin: "",
+        startScene: "",
+        startMode: "countdown",
+        startMinutes: 25
+      };
+
+      let appState = {
+        categories: [...DEFAULT_CATEGORIES],
+        activeTab: "cat-pathology",
+        sessions: [], // { id, categoryId, categoryName, durationSec, mode, completedAt }
+        animeEpisodesEarned: 0,
+        settings: { ...DEFAULT_SETTINGS }
+      };
+
+      // Timestamp-accurate timer runtime state
+      let timerState = {
+        mode: "countdown", // 'countdown' | 'animedoro' | 'stopwatch'
+        animedoroPhase: "focus", // 'focus' (40m) | 'anime' (20m episode break)
+        targetDurationSec: 25 * 60,
+        isRunning: false,
+        startTimestamp: null,
+        accumulatedSec: 0,
+        rafId: null,
+        intervalId: null
+      };
+
+      let pipWindow = null;
+
+      function loadState() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed.categories) && parsed.categories.length > 0) {
+              appState.categories = parsed.categories;
+            }
+            if (parsed.activeTab) {
+              appState.activeTab = parsed.activeTab;
+            }
+            if (Array.isArray(parsed.sessions)) {
+              appState.sessions = parsed.sessions;
+            }
+            if (typeof parsed.animeEpisodesEarned === "number") {
+              appState.animeEpisodesEarned = parsed.animeEpisodesEarned;
+            }
+            if (parsed.settings && typeof parsed.settings === "object") {
+              appState.settings = { ...DEFAULT_SETTINGS, ...parsed.settings };
+            }
+          }
+        } catch (e) {
+          console.warn("Failed to parse saved state:", e);
+        }
+
+        const exists = appState.activeTab === "overview" ||
+          appState.categories.some((c) => c.id === appState.activeTab);
+        if (!exists) {
+          appState.activeTab = appState.categories[0]?.id || "overview";
+        }
+      }
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(appState));
+        } catch (e) {
+          showToast("Storage warning: Could not write to localStorage.");
+        }
+      }
+
+      /* =========================================================================
+         3. PROCEDURAL ANIME-INSPIRED FULL-SCREEN SCENES (CANVAS ARTWORK)
+      ========================================================================= */
+      const sceneCanvas = document.getElementById("scene-canvas");
+      const ctx = sceneCanvas.getContext("2d");
+      let sceneAnimId = null;
+      let rainDrops = [];
+      let stars = [];
+      let fireflies = [];
+      let sakuraPetals = [];
+      let customBgObjectUrl = null;
+
+      function resizeSceneCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        sceneCanvas.width = window.innerWidth * dpr;
+        sceneCanvas.height = window.innerHeight * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        initSceneParticles();
+      }
+
+      function initSceneParticles() {
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        rainDrops = Array.from({ length: 135 }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          len: 12 + Math.random() * 22,
+          speed: 7 + Math.random() * 9,
+          opacity: 0.14 + Math.random() * 0.28
+        }));
+        stars = Array.from({ length: 140 }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h * 0.65,
+          r: 0.6 + Math.random() * 1.7,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.015 + Math.random() * 0.025
+        }));
+        fireflies = Array.from({ length: 34 }, () => ({
+          x: Math.random() * w,
+          y: h * 0.35 + Math.random() * h * 0.55,
+          vx: (Math.random() - 0.5) * 0.4,
+          vy: (Math.random() - 0.5) * 0.3,
+          phase: Math.random() * Math.PI * 2
+        }));
+        sakuraPetals = Array.from({ length: 58 }, () => ({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          size: 4 + Math.random() * 5,
+          vx: -0.6 - Math.random() * 1.1,
+          vy: 0.8 + Math.random() * 1.4,
+          angle: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 0.04
+        }));
+      }
+
+      function drawRainyEvening(w, h, t) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, "#0d1628");
+        sky.addColorStop(0.45, "#1b2840");
+        sky.addColorStop(0.75, "#283548");
+        sky.addColorStop(1, "#121722");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        const moonX = w * 0.68;
+        const moonY = h * 0.24;
+        const moonGlow = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 170);
+        moonGlow.addColorStop(0, "rgba(254, 243, 199, 0.42)");
+        moonGlow.addColorStop(0.4, "rgba(186, 230, 253, 0.12)");
+        moonGlow.addColorStop(1, "rgba(186, 230, 253, 0)");
+        ctx.fillStyle = moonGlow;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 170, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#162033";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.66);
+        ctx.bezierCurveTo(w * 0.25, h * 0.52, w * 0.45, h * 0.64, w * 0.72, h * 0.50);
+        ctx.bezierCurveTo(w * 0.86, h * 0.44, w * 0.94, h * 0.52, w, h * 0.55);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#101827";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.73);
+        ctx.bezierCurveTo(w * 0.3, h * 0.63, w * 0.62, h * 0.74, w, h * 0.62);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        const tx = w * 0.77;
+        const ty = h * 0.635;
+        ctx.fillStyle = "#0b101b";
+        ctx.fillRect(tx - 16, ty - 26, 3, 28);
+        ctx.fillRect(tx + 13, ty - 26, 3, 28);
+        ctx.fillRect(tx - 22, ty - 27, 44, 3.5);
+        ctx.fillRect(tx - 18, ty - 20, 36, 2.5);
+
+        const townLights = [
+          [0.54, 0.69], [0.56, 0.70], [0.59, 0.685], [0.62, 0.705],
+          [0.65, 0.695], [0.49, 0.71], [0.68, 0.68], [0.71, 0.69]
+        ];
+        townLights.forEach(([lx, ly], idx) => {
+          const pulse = 0.55 + 0.35 * Math.sin(t * 0.002 + idx);
+          ctx.fillStyle = `rgba(251, 191, 36, ${pulse})`;
+          ctx.beginPath();
+          ctx.arc(w * lx, h * ly, 2.3, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.24)";
+        ctx.lineWidth = 1.1;
+        rainDrops.forEach((d) => {
+          ctx.beginPath();
+          ctx.moveTo(d.x, d.y);
+          ctx.lineTo(d.x - 2.5, d.y + d.len);
+          ctx.stroke();
+          d.y += d.speed;
+          d.x -= 1.2;
+          if (d.y > h) {
+            d.y = -20;
+            d.x = Math.random() * (w + 60);
+          }
+        });
+
+        const deskY = h * 0.84;
+        const deskGrad = ctx.createLinearGradient(0, deskY, 0, h);
+        deskGrad.addColorStop(0, "#1c1512");
+        deskGrad.addColorStop(1, "#0d0908");
+        ctx.fillStyle = deskGrad;
+        ctx.fillRect(0, deskY, w, h - deskY);
+
+        ctx.fillStyle = "rgba(14, 18, 28, 0.88)";
+        ctx.fillRect(w * 0.32, 0, 12, deskY);
+        ctx.fillRect(0, h * 0.44, w, 10);
+
+        const lampX = Math.max(95, w * 0.14);
+        const lampY = deskY - 26;
+        const lampAura = ctx.createRadialGradient(lampX, lampY, 6, lampX, lampY, 240);
+        const flicker = 0.92 + 0.08 * Math.sin(t * 0.004);
+        lampAura.addColorStop(0, `rgba(251, 191, 36, ${0.42 * flicker})`);
+        lampAura.addColorStop(0.45, `rgba(245, 158, 11, ${0.14 * flicker})`);
+        lampAura.addColorStop(1, "rgba(245, 158, 11, 0)");
+        ctx.fillStyle = lampAura;
+        ctx.beginPath();
+        ctx.arc(lampX, lampY, 240, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#291d18";
+        ctx.fillRect(lampX - 18, lampY + 18, 36, 8);
+        ctx.fillStyle = "#fef3c7";
+        ctx.beginPath();
+        ctx.roundRect(lampX - 14, lampY - 18, 28, 36, 6);
+        ctx.fill();
+        ctx.strokeStyle = "#451a03";
+        ctx.lineWidth = 2.5;
+        ctx.strokeRect(lampX - 14, lampY - 18, 28, 36);
+
+        const mugX = Math.min(w - 110, w * 0.84);
+        const mugY = deskY - 18;
+        ctx.fillStyle = "#334155";
+        ctx.beginPath();
+        ctx.roundRect(mugX - 14, mugY, 28, 22, 4);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+        ctx.lineWidth = 1.6;
+        for (let i = 0; i < 2; i++) {
+          ctx.beginPath();
+          const sx = mugX - 5 + i * 10;
+          const wave = Math.sin(t * 0.003 + i) * 5;
+          ctx.moveTo(sx, mugY - 4);
+          ctx.quadraticCurveTo(sx + wave, mugY - 18, sx - wave, mugY - 32);
+          ctx.stroke();
+        }
+      }
+
+      function drawSakuraTwilight(w, h, t) {
+        // Makoto Shinkai-inspired twilight violet-rose sky
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, "#170f2e");
+        sky.addColorStop(0.42, "#3b1d5e");
+        sky.addColorStop(0.75, "#831843");
+        sky.addColorStop(1, "#1e1028");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        // Glowing twilight horizon & crescent moon
+        const glow = ctx.createRadialGradient(w * 0.5, h * 0.65, 20, w * 0.5, h * 0.65, w * 0.55);
+        glow.addColorStop(0, "rgba(244, 114, 182, 0.36)");
+        glow.addColorStop(0.5, "rgba(192, 132, 252, 0.14)");
+        glow.addColorStop(1, "rgba(23, 15, 46, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+
+        // Twinkling early evening stars
+        stars.slice(0, 75).forEach((s) => {
+          const alpha = 0.25 + 0.65 * Math.abs(Math.sin(t * s.speed * 0.05 + s.phase));
+          ctx.fillStyle = `rgba(253, 242, 248, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y * 0.7, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Mount Fuji / distant anime mountain silhouette
+        ctx.fillStyle = "#1f1235";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.78);
+        ctx.lineTo(w * 0.28, h * 0.74);
+        ctx.lineTo(w * 0.46, h * 0.46);
+        ctx.lineTo(w * 0.54, h * 0.46);
+        ctx.lineTo(w * 0.74, h * 0.74);
+        ctx.lineTo(w, h * 0.72);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Snow cap highlight
+        ctx.fillStyle = "rgba(251, 207, 232, 0.35)";
+        ctx.beginPath();
+        ctx.moveTo(w * 0.46, h * 0.46);
+        ctx.lineTo(w * 0.54, h * 0.46);
+        ctx.lineTo(w * 0.57, h * 0.53);
+        ctx.lineTo(w * 0.50, h * 0.51);
+        ctx.lineTo(w * 0.43, h * 0.53);
+        ctx.closePath();
+        ctx.fill();
+
+        // Drifting cherry blossom petals
+        sakuraPetals.forEach((p) => {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.fillStyle = "rgba(251, 207, 232, 0.72)";
+          ctx.beginPath();
+          ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          p.x += p.vx + Math.sin(t * 0.002 + p.y * 0.01) * 0.35;
+          p.y += p.vy;
+          p.angle += p.spin;
+          if (p.y > h + 15 || p.x < -15) {
+            p.y = -10;
+            p.x = Math.random() * (w + 80);
+          }
+        });
+      }
+
+      function drawMidnight(w, h, t) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, "#040711");
+        sky.addColorStop(0.6, "#0b132b");
+        sky.addColorStop(1, "#111c3a");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        stars.forEach((s) => {
+          const alpha = 0.35 + 0.65 * Math.abs(Math.sin(t * s.speed * 0.06 + s.phase));
+          ctx.fillStyle = `rgba(224, 242, 254, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        const mx = w * 0.76, my = h * 0.2;
+        ctx.fillStyle = "#fef9c3";
+        ctx.beginPath();
+        ctx.arc(mx, my, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#060b19";
+        ctx.beginPath();
+        ctx.arc(mx - 10, my - 6, 25, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#070b14";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.78);
+        ctx.lineTo(w * 0.22, h * 0.72);
+        ctx.lineTo(w * 0.55, h * 0.77);
+        ctx.lineTo(w * 0.85, h * 0.70);
+        ctx.lineTo(w, h * 0.75);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawForest(w, h, t) {
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, "#052e2b");
+        bg.addColorStop(0.55, "#064e3b");
+        bg.addColorStop(1, "#022c22");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        const beam = ctx.createRadialGradient(w * 0.3, h * 0.1, 10, w * 0.3, h * 0.1, h * 0.85);
+        beam.addColorStop(0, "rgba(167, 243, 208, 0.25)");
+        beam.addColorStop(1, "rgba(167, 243, 208, 0)");
+        ctx.fillStyle = beam;
+        ctx.fillRect(0, 0, w, h);
+
+        for (let layer = 0; layer < 3; layer++) {
+          ctx.fillStyle = layer === 0 ? "rgba(4, 47, 46, 0.65)" : layer === 1 ? "rgba(2, 44, 34, 0.85)" : "#011c16";
+          const step = 65 - layer * 10;
+          for (let x = -20; x < w + 40; x += step) {
+            const treeH = h * (0.38 + layer * 0.1) + ((x * 17) % 60);
+            ctx.beginPath();
+            ctx.moveTo(x, h);
+            ctx.lineTo(x + step * 0.5, h - treeH);
+            ctx.lineTo(x + step, h);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+
+        fireflies.forEach((f) => {
+          f.x += f.vx;
+          f.y += f.vy;
+          if (f.x < 0) f.x = w;
+          if (f.x > w) f.x = 0;
+          const glow = 0.3 + 0.7 * Math.abs(Math.sin(t * 0.003 + f.phase));
+          ctx.fillStyle = `rgba(253, 224, 71, ${glow})`;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      function drawMountains(w, h) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, "#1e1b4b");
+        sky.addColorStop(0.55, "#312e81");
+        sky.addColorStop(1, "#1e293b");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        const peaks = [
+          { color: "#2e2a6b", pts: [[0, 0.72], [0.22, 0.42], [0.44, 0.65], [0.68, 0.36], [0.92, 0.62], [1, 0.55]] },
+          { color: "#1e1b4b", pts: [[0, 0.80], [0.15, 0.56], [0.38, 0.74], [0.58, 0.48], [0.82, 0.72], [1, 0.62]] },
+          { color: "#0f172a", pts: [[0, 0.88], [0.28, 0.68], [0.52, 0.84], [0.76, 0.64], [1, 0.80]] }
+        ];
+        peaks.forEach((layer) => {
+          ctx.fillStyle = layer.color;
+          ctx.beginPath();
+          ctx.moveTo(0, h);
+          layer.pts.forEach(([px, py]) => ctx.lineTo(w * px, h * py));
+          ctx.lineTo(w, h);
+          ctx.closePath();
+          ctx.fill();
+        });
+      }
+
+      function drawCosmos(w, h, t) {
+        ctx.fillStyle = "#060510";
+        ctx.fillRect(0, 0, w, h);
+
+        const neb1 = ctx.createRadialGradient(w * 0.32, h * 0.38, 20, w * 0.32, h * 0.38, w * 0.48);
+        neb1.addColorStop(0, "rgba(168, 85, 247, 0.32)");
+        neb1.addColorStop(0.5, "rgba(59, 130, 246, 0.14)");
+        neb1.addColorStop(1, "rgba(6, 5, 16, 0)");
+        ctx.fillStyle = neb1;
+        ctx.fillRect(0, 0, w, h);
+
+        const neb2 = ctx.createRadialGradient(w * 0.72, h * 0.62, 20, w * 0.72, h * 0.62, w * 0.42);
+        neb2.addColorStop(0, "rgba(236, 72, 153, 0.24)");
+        neb2.addColorStop(1, "rgba(6, 5, 16, 0)");
+        ctx.fillStyle = neb2;
+        ctx.fillRect(0, 0, w, h);
+
+        stars.forEach((s) => {
+          const alpha = 0.4 + 0.6 * Math.abs(Math.sin(t * s.speed * 0.05 + s.phase));
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y * 1.4, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      }
+
+      function drawWarmDusk(w, h) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, "#2e1065");
+        sky.addColorStop(0.45, "#9d174d");
+        sky.addColorStop(0.78, "#ea580c");
+        sky.addColorStop(1, "#1c1917");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+
+        const sun = ctx.createRadialGradient(w * 0.5, h * 0.68, 10, w * 0.5, h * 0.68, 190);
+        sun.addColorStop(0, "rgba(254, 240, 138, 0.9)");
+        sun.addColorStop(0.35, "rgba(251, 146, 60, 0.4)");
+        sun.addColorStop(1, "rgba(251, 146, 60, 0)");
+        ctx.fillStyle = sun;
+        ctx.beginPath();
+        ctx.arc(w * 0.5, h * 0.68, 190, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#140d18";
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.76);
+        ctx.bezierCurveTo(w * 0.35, h * 0.71, w * 0.65, h * 0.78, w, h * 0.73);
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      /* ---- Anime-style cel-shaded scenes + solid colour ---- */
+      let animeClouds = [], cityCache = null, cityKey = "", cityBeacons = [];
+
+      function drawCloudShape(x, y, u, fill, dy) {
+        ctx.fillStyle = fill;
+        [[0,0,1],[-1.1,.35,.75],[1.1,.3,.8],[.5,-.55,.8],[-.5,-.4,.7],[2,.55,.55],[-2,.55,.55]].forEach(([a, b, r]) => {
+          ctx.beginPath();
+          ctx.arc(x + a * u, y + b * u + dy, r * u, 0, 6.2832);
+          ctx.fill();
+        });
+      }
+
+      function drawAnimeClouds(w, h, light, shade, yMin, yMax) {
+        if (animeClouds.length === 0 || animeClouds._w !== w) {
+          animeClouds = Array.from({ length: 8 }, () => ({
+            x: Math.random() * (w + 500) - 250,
+            y: h * (yMin + Math.random() * (yMax - yMin)),
+            s: 0.7 + Math.random() * 1.1,
+            v: 0.1 + Math.random() * 0.22
+          }));
+          animeClouds._w = w;
+        }
+        animeClouds.forEach((c) => {
+          c.x += c.v;
+          if (c.x > w + 300) c.x = -300;
+          const u = 55 * c.s;
+          drawCloudShape(c.x, c.y, u, shade, u * 0.3);
+          drawCloudShape(c.x, c.y, u, light, 0);
+        });
+      }
+
+      function drawHills(w, h, color, base, amp, ph) {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        for (let x = 0; x <= w; x += 20) {
+          ctx.lineTo(x, h * base + Math.sin(x * 0.004 + ph) * amp + Math.sin(x * 0.011 + ph * 2) * amp * 0.35);
+        }
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawAnimeSky(w, h) {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, "#2f7de1"); g.addColorStop(0.55, "#6ec1f5"); g.addColorStop(1, "#d9f1ff");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+        const sun = ctx.createRadialGradient(w * 0.8, h * 0.18, 0, w * 0.8, h * 0.18, h * 0.5);
+        sun.addColorStop(0, "rgba(255,255,230,0.9)"); sun.addColorStop(0.15, "rgba(255,250,210,0.45)"); sun.addColorStop(1, "rgba(255,255,255,0)");
+        ctx.fillStyle = sun; ctx.fillRect(0, 0, w, h);
+        drawAnimeClouds(w, h, "#ffffff", "#b5d6f3", 0.08, 0.55);
+        drawHills(w, h, "#5fc47a", 0.8, 22, 0);
+        drawHills(w, h, "#3fa564", 0.88, 18, 2);
+      }
+
+      function drawAnimeSunset(w, h) {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, "#2a1458"); g.addColorStop(0.35, "#8a3a9c"); g.addColorStop(0.62, "#ff7a8a");
+        g.addColorStop(0.82, "#ffc27a"); g.addColorStop(1, "#ffe2a8");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+        const sx = w * 0.3, sy = h * 0.7, sr = h * 0.09;
+        const glow = ctx.createRadialGradient(sx, sy, sr * 0.5, sx, sy, sr * 5);
+        glow.addColorStop(0, "rgba(255,240,190,0.75)"); glow.addColorStop(1, "rgba(255,200,150,0)");
+        ctx.fillStyle = glow; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#fff3c4"; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, 6.2832); ctx.fill();
+        drawAnimeClouds(w, h, "#ffb7a0", "#9a4a8e", 0.15, 0.6);
+        drawHills(w, h, "#4a2060", 0.84, 16, 1);
+        drawHills(w, h, "#2b1244", 0.92, 12, 4);
+        const poles = [w * 0.15, w * 0.55, w * 0.95];
+        ctx.fillStyle = "#1a0d2e"; ctx.strokeStyle = "#1a0d2e"; ctx.lineWidth = 2;
+        poles.forEach((px) => {
+          ctx.fillRect(px - 3, h * 0.52, 6, h * 0.5);
+          ctx.fillRect(px - 30, h * 0.56, 60, 5);
+          ctx.fillRect(px - 22, h * 0.62, 44, 4);
+        });
+        for (let i = 0; i < poles.length - 1; i++) {
+          [[-26, 0.565], [0, 0.565], [26, 0.565], [-18, 0.625], [18, 0.625]].forEach(([dx, yy]) => {
+            ctx.beginPath();
+            ctx.moveTo(poles[i] + dx, h * yy);
+            ctx.quadraticCurveTo((poles[i] + poles[i + 1]) / 2 + dx, h * yy + 70, poles[i + 1] + dx, h * yy);
+            ctx.stroke();
+          });
+        }
+      }
+
+      function buildCity(w, h) {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const c = document.createElement("canvas");
+        c.width = w * dpr; c.height = h * dpr;
+        const g = c.getContext("2d");
+        g.scale(dpr, dpr);
+        cityBeacons = [];
+        const layers = [
+          { col: "#2a1d52", base: 0.74, minH: 0.1, maxH: 0.26, win: 0 },
+          { col: "#1a1238", base: 0.84, minH: 0.15, maxH: 0.42, win: 0.18 },
+          { col: "#0d0822", base: 1.02, minH: 0.2, maxH: 0.55, win: 0.4 }
+        ];
+        layers.forEach((L, li) => {
+          let x = -20;
+          while (x < w) {
+            const bw = 40 + Math.random() * (li ? 80 : 60);
+            const top = h * L.base - h * (L.minH + Math.random() * (L.maxH - L.minH));
+            g.fillStyle = L.col; g.fillRect(x, top, bw, h - top);
+            if (L.win) {
+              for (let wy = top + 12; wy < h - 10; wy += 16) {
+                for (let wx = x + 7; wx < x + bw - 8; wx += 13) {
+                  if (Math.random() < L.win) {
+                    g.fillStyle = Math.random() < 0.8 ? "rgba(255,214,120,0.85)" : "rgba(126,231,255,0.8)";
+                    g.fillRect(wx, wy, 6, 8);
+                  }
+                }
+              }
+            }
+            if (li === 2 && Math.random() < 0.3) {
+              const col = Math.random() < 0.5 ? "#ff4fa3" : "#4fe3ff";
+              g.shadowColor = col; g.shadowBlur = 14; g.fillStyle = col;
+              g.fillRect(x + bw - 10, top + 20, 4, 50 + Math.random() * 50);
+              g.shadowBlur = 0;
+            }
+            if (li > 0 && Math.random() < 0.25) {
+              g.fillStyle = L.col; g.fillRect(x + bw / 2 - 1, top - 26, 2, 26);
+              cityBeacons.push({ x: x + bw / 2, y: top - 26, p: Math.random() * 6 });
+            }
+            x += bw + (Math.random() < 0.5 ? 0 : 6);
+          }
+        });
+        return c;
+      }
+
+      function drawTokyoNight(w, h, t) {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, "#0a0f2c"); g.addColorStop(0.5, "#352060"); g.addColorStop(0.8, "#b04a82"); g.addColorStop(1, "#f08a8a");
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+        stars.forEach((s) => {
+          if (s.y > h * 0.45) return;
+          ctx.fillStyle = `rgba(255,255,255,${(0.4 + 0.6 * Math.abs(Math.sin(t * 0.001 * s.speed * 20 + s.phase))) * 0.8})`;
+          ctx.fillRect(s.x, s.y, s.r, s.r);
+        });
+        const mx = w * 0.74, my = h * 0.2, mr = Math.min(w, h) * 0.08;
+        const mg = ctx.createRadialGradient(mx, my, mr * 0.8, mx, my, mr * 4);
+        mg.addColorStop(0, "rgba(255,240,210,0.45)"); mg.addColorStop(1, "rgba(255,240,210,0)");
+        ctx.fillStyle = mg; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#fff6dc"; ctx.beginPath(); ctx.arc(mx, my, mr, 0, 6.2832); ctx.fill();
+        ctx.fillStyle = "rgba(200,185,150,0.45)";
+        [[-0.3, -0.2, 0.18], [0.25, 0.1, 0.22], [-0.1, 0.4, 0.12]].forEach(([a, b, r]) => {
+          ctx.beginPath(); ctx.arc(mx + a * mr, my + b * mr, r * mr, 0, 6.2832); ctx.fill();
+        });
+        const key = `${w}x${h}`;
+        if (!cityCache || cityKey !== key) { cityCache = buildCity(w, h); cityKey = key; }
+        ctx.drawImage(cityCache, 0, 0, w, h);
+        cityBeacons.forEach((b) => {
+          if (Math.sin(t * 0.003 + b.p) > 0) {
+            ctx.fillStyle = "#ff4d5e"; ctx.beginPath(); ctx.arc(b.x, b.y, 2.5, 0, 6.2832); ctx.fill();
+          }
+        });
+        ctx.lineWidth = 1;
+        for (let i = 0; i < 70 && i < rainDrops.length; i++) {
+          const d = rainDrops[i];
+          d.y += d.speed; d.x -= d.speed * 0.15;
+          if (d.y > h) { d.y = -d.len; d.x = Math.random() * w; }
+          ctx.strokeStyle = `rgba(190,220,255,${d.opacity * 0.8})`;
+          ctx.beginPath(); ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - d.len * 0.15, d.y + d.len); ctx.stroke();
+        }
+      }
+
+      function renderSceneLoop(timestamp) {
+        if (!appState.settings.hasCustomBg) {
+          const w = window.innerWidth;
+          const h = window.innerHeight;
+          const scene = appState.settings.scene;
+          if (scene === "rainy-evening") drawRainyEvening(w, h, timestamp);
+          else if (scene === "sakura-twilight") drawSakuraTwilight(w, h, timestamp);
+          else if (scene === "midnight") drawMidnight(w, h, timestamp);
+          else if (scene === "forest") drawForest(w, h, timestamp);
+          else if (scene === "mountains") drawMountains(w, h);
+          else if (scene === "cosmos") drawCosmos(w, h, timestamp);
+          else if (scene === "warm-dusk") drawWarmDusk(w, h);
+          else if (scene === "anime-sky") drawAnimeSky(w, h);
+          else if (scene === "anime-sunset") drawAnimeSunset(w, h);
+          else if (scene === "tokyo-night") drawTokyoNight(w, h, timestamp);
+          else if (scene === "solid") {
+            ctx.fillStyle = appState.settings.solidColor || "#1e293b";
+            ctx.fillRect(0, 0, w, h);
+          }
+        }
+        sceneAnimId = requestAnimationFrame(renderSceneLoop);
+      }
+
+      /* =========================================================================
+         4. WEB AUDIO COMPLETION CHIME (ZERO EXTERNAL AUDIO FILES)
+      ========================================================================= */
+      const SOUNDS = {
+        chime:   { label: "Classic Chime",   notes: [523.25, 659.25, 783.99, 1046.5], gap: 0.16, type: "sine", len: 1.1 },
+        harp:    { label: "Harp Arpeggio",   notes: [392, 493.88, 587.33, 783.99, 987.77, 1174.66], gap: 0.12, type: "triangle", len: 1.3 },
+        marimba: { label: "Marimba",         notes: [523.25, 659.25, 523.25, 783.99], gap: 0.2, type: "triangle", len: 0.35 },
+        soft:    { label: "Soft Pop",        notes: [659.25, 880], gap: 0.14, type: "sine", len: 0.4 },
+        bell:    { label: "Temple Bell",     notes: [440], gap: 0, type: "sine", len: 3.2, partials: [1, 2.76, 5.4] },
+        bowl:    { label: "Singing Bowl",    notes: [261.63], gap: 0, type: "sine", len: 4.5, partials: [1, 2.02, 3.01] },
+        digital: { label: "Digital Beeps",   notes: [880, 880, 880], gap: 0.25, type: "square", len: 0.14, gain: 0.35 },
+        alarm:   { label: "Alarm Clock",     notes: [1000, 800, 1000, 800, 1000, 800], gap: 0.18, type: "square", len: 0.15, gain: 0.4 }
+      };
+      let sharedAudioCtx = null;
+
+      function playCompletionChime() {
+        if (!appState.settings.soundEnabled) return;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtx) return;
+          if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
+          const ac = sharedAudioCtx;
+          if (ac.state === "suspended") ac.resume();
+          const def = SOUNDS[appState.settings.soundType] || SOUNDS.chime;
+          const vol = Math.max(0, Math.min(1, (appState.settings.soundVolume ?? 70) / 100));
+          const repeats = Math.max(1, Math.min(3, appState.settings.soundRepeat || 1));
+          const partials = def.partials || [1];
+          const seqLen = (def.notes.length - 1) * def.gap + def.len + 0.4;
+          for (let r = 0; r < repeats; r++) {
+            def.notes.forEach((freq, i) => {
+              const t0 = ac.currentTime + r * seqLen + i * def.gap;
+              partials.forEach((mult, pi) => {
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = def.type;
+                osc.frequency.setValueAtTime(freq * mult, t0);
+                const peak = 0.3 * (def.gain || 0.6) * vol / (pi + 1);
+                gain.gain.setValueAtTime(0.0001, t0);
+                gain.gain.exponentialRampToValueAtTime(Math.max(peak, 0.0002), t0 + 0.03);
+                gain.gain.exponentialRampToValueAtTime(0.0001, t0 + def.len / (pi * 0.5 + 1));
+                osc.connect(gain);
+                gain.connect(ac.destination);
+                osc.start(t0);
+                osc.stop(t0 + def.len + 0.05);
+              });
+            });
+          }
+        } catch (err) {
+          console.warn("Audio playback blocked:", err);
+        }
+      }
+
+      /* =========================================================================
+         5. TIMESTAMP-ACCURATE TIMER ENGINE (COUNTDOWN, ANIMEDORO & STOPWATCH)
+      ========================================================================= */
+      function getElapsedSeconds() {
+        if (!timerState.isRunning || !timerState.startTimestamp) {
+          return timerState.accumulatedSec;
+        }
+        const deltaSec = (Date.now() - timerState.startTimestamp) / 1000;
+        return timerState.accumulatedSec + Math.max(0, deltaSec);
+      }
+
+      function formatTimerDigits(totalSeconds) {
+        const clamped = Math.max(0, Math.ceil(totalSeconds));
+        const hrs = Math.floor(clamped / 3600);
+        const mins = Math.floor((clamped % 3600) / 60);
+        const secs = clamped % 60;
+        if (hrs > 0) {
+          return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+        }
+        return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+      }
+
+      function formatHumanDuration(totalSec) {
+        const mins = Math.round(totalSec / 60);
+        if (mins < 1 && totalSec > 0) return `${Math.round(totalSec)}s`;
+        const h = Math.floor(mins / 60);
+        const m = mins % 60;
+        if (h === 0) return `${m}m`;
+        if (m === 0) return `${h}h`;
+        return `${h}h ${m}m`;
+      }
+
+      function getCurrentCategory() {
+        return appState.categories.find((c) => c.id === appState.activeTab) || appState.categories[0];
+      }
+
+      function updateTimerUI() {
+        const elapsed = getElapsedSeconds();
+        let displaySec = 0;
+
+        if (timerState.mode === "countdown" || timerState.mode === "animedoro") {
+          const remaining = timerState.targetDurationSec - elapsed;
+          if (timerState.isRunning && remaining <= 0) {
+            handleCountdownComplete();
+            return;
+          }
+          displaySec = Math.max(0, remaining);
+        } else {
+          displaySec = Math.floor(elapsed);
+        }
+
+        const formatted = formatTimerDigits(displaySec);
+        document.getElementById("timer-display").textContent = formatted;
+
+        const cat = getCurrentCategory();
+        document.title = timerState.isRunning
+          ? `${formatted} — ${cat ? cat.name : "StudyScape"}`
+          : "StudyScape — Focus Timer v2";
+
+        const startBtn = document.getElementById("start-pause-btn");
+        const startLabel = document.getElementById("start-pause-label");
+        const statusText = document.getElementById("timer-status-text");
+        const completeBtn = document.getElementById("complete-session-btn");
+
+        if (timerState.isRunning) {
+          startBtn.classList.add("running");
+          startLabel.textContent = "Pause";
+          startBtn.querySelector("svg").innerHTML = '<rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/>';
+          if (timerState.mode === "animedoro") {
+            statusText.textContent = timerState.animedoroPhase === "focus"
+              ? "Animedoro Focus Sprint — Earn your next episode"
+              : "Anime Episode Reward Break — Enjoy!";
+          } else {
+            statusText.textContent = timerState.mode === "countdown" ? "Focusing..." : "Stopwatch running...";
+          }
+        } else {
+          startBtn.classList.remove("running");
+          startBtn.querySelector("svg").innerHTML = '<polygon points="5 3 19 12 5 21 5 3"/>';
+          if (elapsed > 0) {
+            startLabel.textContent = "Resume";
+            statusText.textContent = "Paused";
+          } else {
+            startLabel.textContent = "Start";
+            if (timerState.mode === "animedoro") {
+              statusText.textContent = timerState.animedoroPhase === "focus"
+                ? "Animedoro Focus (40m) — Ready"
+                : "Anime Episode Break (20m) — Ready";
+            } else {
+              statusText.textContent = timerState.mode === "countdown" ? "Ready to focus" : "Ready to track";
+            }
+          }
+        }
+
+        completeBtn.style.display = (elapsed >= 10 && !(timerState.mode === "animedoro" && timerState.animedoroPhase === "anime"))
+          ? "inline-flex"
+          : "none";
+
+        document.getElementById("anime-ep-badge").textContent = `Episodes Earned: ${appState.animeEpisodesEarned}`;
+        syncPipWindow(formatted);
+        renderPipVideoFrame();
+        applyFocusMode();
+      }
+
+      function startTimer() {
+        if (timerState.isRunning) return;
+        timerState.isRunning = true;
+        timerState.startTimestamp = Date.now();
+        startTicker();
+        updateTimerUI();
+      }
+
+      function pauseTimer() {
+        if (!timerState.isRunning) return;
+        timerState.accumulatedSec = getElapsedSeconds();
+        timerState.isRunning = false;
+        timerState.startTimestamp = null;
+        stopTicker();
+        updateTimerUI();
+      }
+
+      function toggleStartPause() {
+        if (timerState.isRunning) pauseTimer();
+        else startTimer();
+      }
+
+      function resetTimer() {
+        stopTicker();
+        timerState.isRunning = false;
+        timerState.startTimestamp = null;
+        timerState.accumulatedSec = 0;
+        updateTimerUI();
+      }
+
+      function recordSession(durationSec) {
+        const cleanSec = Math.round(durationSec);
+        if (cleanSec < 5) return;
+        const cat = getCurrentCategory();
+        if (!cat) return;
+
+        appState.sessions.unshift({
+          id: "sess-" + Date.now() + "-" + Math.random().toString(36).slice(2, 6),
+          categoryId: cat.id,
+          categoryName: cat.name,
+          categoryColor: cat.color,
+          durationSec: cleanSec,
+          mode: timerState.mode,
+          completedAt: new Date().toISOString()
+        });
+        saveState();
+        renderAllViews();
+      }
+
+      function switchAnimedoroPhase(phase) {
+        resetTimer();
+        timerState.animedoroPhase = phase;
+        timerState.targetDurationSec = phase === "focus" ? 40 * 60 : 20 * 60;
+        const studyBtn = document.getElementById("phase-study-btn");
+        const animeBtn = document.getElementById("phase-anime-btn");
+        if (phase === "focus") {
+          studyBtn.className = "phase-pill active-focus";
+          animeBtn.className = "phase-pill";
+        } else {
+          studyBtn.className = "phase-pill";
+          animeBtn.className = "phase-pill active-anime";
+        }
+        updateTimerUI();
+      }
+
+      function handleCountdownComplete() {
+        stopTicker();
+        const completedDuration = timerState.targetDurationSec;
+        timerState.isRunning = false;
+        timerState.startTimestamp = null;
+        timerState.accumulatedSec = 0;
+
+        playCompletionChime();
+
+        if (timerState.mode === "animedoro") {
+          if (timerState.animedoroPhase === "focus") {
+            recordSession(completedDuration);
+            appState.animeEpisodesEarned += 1;
+            saveState();
+            switchAnimedoroPhase("anime");
+            showToast("40m Focus Sprint complete! You earned 1 Anime Episode break (20m).");
+          } else {
+            switchAnimedoroPhase("focus");
+            showToast("Anime break finished! Ready for your next 40m focus sprint.");
+          }
+          return;
+        }
+
+        recordSession(completedDuration);
+        updateTimerUI();
+        showToast(`Session complete! Logged ${formatHumanDuration(completedDuration)}.`);
+      }
+
+      function logCurrentSessionEarly() {
+        const elapsed = getElapsedSeconds();
+        if (elapsed < 10) {
+          showToast("Focus for at least 10 seconds before logging a session.");
+          return;
+        }
+        recordSession(elapsed);
+        resetTimer();
+        showToast(`Logged ${formatHumanDuration(elapsed)} session.`);
+      }
+
+      function startTicker() {
+        stopTicker();
+        const tick = () => {
+          updateTimerUI();
+          if (timerState.isRunning) {
+            timerState.rafId = requestAnimationFrame(tick);
+          }
+        };
+        timerState.rafId = requestAnimationFrame(tick);
+        timerState.intervalId = setInterval(updateTimerUI, 250);
+      }
+
+      function stopTicker() {
+        if (timerState.rafId) {
+          cancelAnimationFrame(timerState.rafId);
+          timerState.rafId = null;
+        }
+        if (timerState.intervalId) {
+          clearInterval(timerState.intervalId);
+          timerState.intervalId = null;
+        }
+      }
+
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) {
+          updateTimerUI();
+        }
+      });
+
+      /* =========================================================================
+         6. PICTURE-IN-PICTURE (DOCUMENT PiP API + GRACEFUL FALLBACK EXPLANATION)
+      ========================================================================= */
+      async function openDocumentPiP() {
+        if (!("documentPictureInPicture" in window)) {
+          return openVideoPiP();
+        }
+
+        if (pipWindow && !pipWindow.closed) {
+          pipWindow.focus();
+          return;
+        }
+
+        try {
+          pipWindow = await window.documentPictureInPicture.requestWindow({
+            width: 310,
+            height: 175
+          });
+
+          const doc = pipWindow.document;
+          doc.title = "StudyScape Mini Timer";
+          doc.body.innerHTML = `
+            <style>
+              * { box-sizing: border-box; margin: 0; padding: 0; }
+              body {
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+                background: radial-gradient(circle at top left, #1e293b, #090d16);
+                color: #f8fafc;
+                height: 100vh;
+                display: flex;
+                flex-direction: column;
+                align-items: center;
+                justify-content: center;
+                padding: 14px;
+                gap: 10px;
+                user-select: none;
+              }
+              .cat {
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 0.04em;
+                color: #fde68a;
+                background: rgba(245, 158, 11, 0.18);
+                border: 1px solid rgba(245, 158, 11, 0.4);
+                padding: 3px 10px;
+                border-radius: 999px;
+                max-width: 90%;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+              }
+              .digits {
+                font-size: 46px;
+                font-weight: 700;
+                font-variant-numeric: tabular-nums;
+                line-height: 1;
+                letter-spacing: -0.02em;
+              }
+              .controls {
+                display: flex;
+                gap: 8px;
+              }
+              button {
+                border: 1px solid rgba(255,255,255,0.22);
+                background: rgba(255,255,255,0.12);
+                color: #fff;
+                padding: 6px 14px;
+                border-radius: 999px;
+                font-size: 12px;
+                font-weight: 600;
+                cursor: pointer;
+              }
+              button.primary {
+                background: #f59e0b;
+                color: #0f172a;
+                border-color: #f59e0b;
+              }
+              button:hover { opacity: 0.9; }
+              #pip-bg { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; }
+              .cat, .digits, .controls { position: relative; z-index: 1; }
+              .digits { text-shadow: 0 2px 14px rgba(0,0,0,0.55); }
+            </style>
+            <canvas id="pip-bg"></canvas>
+            <div class="cat" id="pip-cat">Pathology</div>
+            <div class="digits" id="pip-digits">25:00</div>
+            <div class="controls">
+              <button type="button" class="primary" id="pip-toggle">Start</button>
+              <button type="button" id="pip-reset">Reset</button>
+            </div>
+          `;
+
+          doc.getElementById("pip-toggle").addEventListener("click", () => {
+            toggleStartPause();
+          });
+
+          doc.getElementById("pip-reset").addEventListener("click", () => {
+            resetTimer();
+          });
+
+          pipWindow.addEventListener("pagehide", () => {
+            pipWindow = null;
+          });
+
+          updateTimerUI();
+        } catch (err) {
+          console.error(err);
+          pipWindow = null;
+          return openVideoPiP();
+        }
+      }
+
+      function syncPipWindow(formattedDigits) {
+        if (!pipWindow || pipWindow.closed) return;
+        try {
+          const doc = pipWindow.document;
+          const cat = getCurrentCategory();
+          const digitsEl = doc.getElementById("pip-digits");
+          const catEl = doc.getElementById("pip-cat");
+          const toggleEl = doc.getElementById("pip-toggle");
+          if (digitsEl) digitsEl.textContent = formattedDigits;
+          if (catEl) {
+            const label = timerState.mode === "animedoro"
+              ? `${cat ? cat.name : "Study"} • ${timerState.animedoroPhase === "focus" ? "40m Focus" : "Anime Break"}`
+              : (cat ? cat.name : "Overview");
+            catEl.textContent = label;
+          }
+          if (toggleEl) {
+            const elapsed = getElapsedSeconds();
+            toggleEl.textContent = timerState.isRunning ? "Pause" : (elapsed > 0 ? "Resume" : "Start");
+          }
+          const bg = doc.getElementById("pip-bg");
+          if (bg) {
+            const w = pipWindow.innerWidth, h = pipWindow.innerHeight;
+            if (bg.width !== w || bg.height !== h) { bg.width = w; bg.height = h; }
+            drawPipBackdrop(bg.getContext("2d"), w, h);
+            doc.body.style.color = document.body.classList.contains("light-bg") ? "#0f172a" : "#f8fafc";
+          }
+        } catch (e) {}
+      }
+
+      /* ---- Scenic PiP backdrop + video-PiP fallback (Safari / iPad / Firefox) ---- */
+      function drawPipBackdrop(g, W, H) {
+        const s = appState.settings;
+        const solid = !s.hasCustomBg && s.scene === "solid";
+        const cover = (src, sw, sh) => {
+          const r = Math.max(W / sw, H / sh), dw = sw * r, dh = sh * r;
+          g.drawImage(src, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        };
+        const im = document.getElementById("custom-bg-img");
+        if (s.hasCustomBg && im.naturalWidth) cover(im, im.naturalWidth, im.naturalHeight);
+        else if (solid) { g.fillStyle = s.solidColor || "#1e293b"; g.fillRect(0, 0, W, H); }
+        else cover(sceneCanvas, sceneCanvas.width, sceneCanvas.height);
+        if (!solid) { g.fillStyle = `rgba(9,13,22,${Math.max(0.2, s.darkness / 100)})`; g.fillRect(0, 0, W, H); }
+      }
+
+      let pipVideo = null, pipVidCanvas = null, pipVidTimer = null, pipVidActive = false;
+
+      function renderPipVideoFrame() {
+        if (!pipVidCanvas || !pipVideo || !pipVidActive) return;
+        const g = pipVidCanvas.getContext("2d"), W = pipVidCanvas.width, H = pipVidCanvas.height;
+        const cat = getCurrentCategory();
+        const light = document.body.classList.contains("light-bg");
+        drawPipBackdrop(g, W, H);
+        g.textAlign = "center";
+        g.shadowColor = light ? "transparent" : "rgba(0,0,0,0.6)"; g.shadowBlur = 18;
+        g.fillStyle = light ? "#7c4a03" : "#fde68a";
+        g.font = `600 ${H * 0.08}px system-ui, sans-serif`;
+        g.fillText(cat ? cat.name : "Study", W / 2, H * 0.24);
+        g.fillStyle = light ? "#0f172a" : "#ffffff";
+        g.font = `700 ${H * 0.36}px ui-monospace, Menlo, monospace`;
+        g.fillText(document.getElementById("timer-display").textContent, W / 2, H * 0.64);
+        g.font = `500 ${H * 0.065}px system-ui, sans-serif`;
+        g.fillText(document.getElementById("timer-status-text").textContent, W / 2, H * 0.84);
+        g.shadowBlur = 0;
+      }
+
+      function pipVideoIsOpen() {
+        return Boolean(pipVideo && (document.pictureInPictureElement === pipVideo ||
+          (pipVideo.webkitPresentationMode === "picture-in-picture")));
+      }
+
+      async function openVideoPiP() {
+        const canStd = Boolean(document.pictureInPictureEnabled);
+        const canWk = Boolean(document.createElement("video").webkitSupportsPresentationMode);
+        if ((!canStd && !canWk) || !HTMLCanvasElement.prototype.captureStream) {
+          showToast(window.self !== window.top
+            ? "PiP is blocked inside an embed. Open the page directly in the browser."
+            : "This browser/app mode doesn't support Picture-in-Picture. Try opening it in Safari or Chrome instead of the home-screen app.");
+          return;
+        }
+        try {
+          if (pipVideoIsOpen()) {
+            if (document.pictureInPictureElement) await document.exitPictureInPicture();
+            else pipVideo.webkitSetPresentationMode("inline");
+            return;
+          }
+          if (!pipVideo) {
+            pipVidCanvas = document.createElement("canvas");
+            pipVidCanvas.width = 640; pipVidCanvas.height = 360;
+            pipVideo = document.createElement("video");
+            pipVideo.muted = true; pipVideo.playsInline = true;
+            pipVideo.setAttribute("playsinline", ""); pipVideo.setAttribute("muted", "");
+            pipVideo.style.cssText = "position:fixed;right:0;bottom:0;width:160px;height:90px;opacity:0.01;pointer-events:none;z-index:-1;";
+            document.body.appendChild(pipVideo);
+            pipVideo.srcObject = pipVidCanvas.captureStream(30);
+            pipVideo.addEventListener("pause", () => {
+              if (pipVidActive) pipVideo.play().catch(() => {});
+            });
+            const onLeave = () => { pipVidActive = false; clearInterval(pipVidTimer); pipVidTimer = null; };
+            pipVideo.addEventListener("leavepictureinpicture", onLeave);
+            pipVideo.addEventListener("webkitpresentationmodechanged", () => {
+              if (pipVideo.webkitPresentationMode !== "picture-in-picture") onLeave();
+            });
+            try {
+              navigator.mediaSession.setActionHandler("play", () => startTimer());
+              navigator.mediaSession.setActionHandler("pause", () => pauseTimer());
+            } catch (e) {}
+          }
+          // Paint a frame BEFORE entering PiP so the stream has real video dimensions.
+          pipVidActive = true;
+          renderPipVideoFrame();
+          await pipVideo.play();
+          if (!pipVideo.videoWidth) {
+            await new Promise((res) => {
+              pipVideo.addEventListener("loadedmetadata", res, { once: true });
+              setTimeout(res, 800);
+            });
+          }
+          if (canWk && pipVideo.webkitSupportsPresentationMode("picture-in-picture") && !canStd) {
+            pipVideo.webkitSetPresentationMode("picture-in-picture");
+          } else {
+            try { await pipVideo.requestPictureInPicture(); }
+            catch (e) {
+              if (canWk) pipVideo.webkitSetPresentationMode("picture-in-picture");
+              else throw e;
+            }
+          }
+          clearInterval(pipVidTimer);
+          pipVidTimer = setInterval(renderPipVideoFrame, 200);
+        } catch (err) {
+          pipVidActive = false;
+          console.error(err);
+          showToast("Could not open Picture-in-Picture (" + (err && err.name ? err.name : "blocked") + ").");
+        }
+      }
+
+      /* =========================================================================
+         6b. FOCUS MODE (hide clutter while the timer runs; chrome returns on movement)
+      ========================================================================= */
+      let focusOn = false, idleTimer = null;
+      function wakeUI() {
+        document.body.classList.remove("idle");
+        clearTimeout(idleTimer);
+        if (focusOn) idleTimer = setTimeout(() => document.body.classList.add("idle"), 3000);
+      }
+      function applyFocusMode() {
+        const on = timerState.isRunning && appState.activeTab !== "overview";
+        if (on === focusOn) return;
+        focusOn = on;
+        document.body.classList.toggle("focus-mode", on);
+        if (on) wakeUI();
+        else { clearTimeout(idleTimer); document.body.classList.remove("idle"); }
+      }
+      ["mousemove", "pointerdown", "keydown", "touchstart"].forEach((ev) =>
+        document.addEventListener(ev, wakeUI, { passive: true }));
+
+      /* =========================================================================
+         7. FULLSCREEN API HANDLING
+      ========================================================================= */
+      const fullscreenBtn = document.getElementById("fullscreen-btn");
+      const fullscreenLabel = document.getElementById("fullscreen-label");
+      const fullscreenIcon = document.getElementById("fullscreen-icon");
+
+      function isFullscreenActive() {
+        return Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+      }
+
+      function updateFullscreenButton() {
+        const active = isFullscreenActive();
+        if (active) {
+          fullscreenBtn.setAttribute("title", "Exit fullscreen");
+          fullscreenBtn.setAttribute("aria-label", "Exit fullscreen");
+          fullscreenLabel.textContent = "Exit fullscreen";
+          fullscreenIcon.innerHTML = '<path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/>';
+        } else {
+          fullscreenBtn.setAttribute("title", "Enter fullscreen");
+          fullscreenBtn.setAttribute("aria-label", "Enter fullscreen");
+          fullscreenLabel.textContent = "Fullscreen";
+          fullscreenIcon.innerHTML = '<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>';
+        }
+      }
+
+      async function toggleFullscreen() {
+        const el = document.documentElement;
+        const canFs = Boolean(el.requestFullscreen || el.webkitRequestFullscreen);
+        if (!canFs) {
+          showToast("Fullscreen API is restricted in this browser or embed view.");
+          return;
+        }
+        try {
+          if (!isFullscreenActive()) {
+            if (el.requestFullscreen) await el.requestFullscreen();
+            else if (el.webkitRequestFullscreen) await el.webkitRequestFullscreen();
+          } else {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) await document.webkitExitFullscreen();
+          }
+        } catch (err) {
+          showToast("Fullscreen could not be toggled (may be blocked by iframe permissions).");
+        }
+      }
+
+      document.addEventListener("fullscreenchange", updateFullscreenButton);
+      document.addEventListener("webkitfullscreenchange", updateFullscreenButton);
+
+      /* =========================================================================
+         8. CATEGORIES & DASHBOARD RENDERING
+      ========================================================================= */
+      function isTodayISO(isoStr) {
+        const d = new Date(isoStr);
+        const now = new Date();
+        return d.getFullYear() === now.getFullYear() &&
+               d.getMonth() === now.getMonth() &&
+               d.getDate() === now.getDate();
+      }
+
+      function formatSessionTimestamp(isoStr) {
+        const d = new Date(isoStr);
+        return d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) +
+          " • " +
+          d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+      }
+
+      function renderTabs() {
+        const container = document.getElementById("category-tabs-container");
+        container.innerHTML = "";
+
+        appState.categories.forEach((cat) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tab-btn" + (appState.activeTab === cat.id ? " active" : "");
+          btn.innerHTML = `<span class="tab-dot" style="background:${cat.color};"></span><span>${escapeHTML(cat.name)}</span>`;
+          btn.addEventListener("click", () => {
+            if (timerState.isRunning && appState.activeTab !== cat.id) {
+              showToast(`Switched active subject to ${cat.name}`);
+            }
+            appState.activeTab = cat.id;
+            saveState();
+            renderAllViews();
+          });
+          container.appendChild(btn);
+        });
+
+        const overviewBtn = document.getElementById("overview-tab-btn");
+        if (appState.activeTab === "overview") {
+          overviewBtn.classList.add("active");
+        } else {
+          overviewBtn.classList.remove("active");
+        }
+      }
+
+      function renderFocusView() {
+        const focusView = document.getElementById("focus-view");
+        const overviewView = document.getElementById("overview-view");
+
+        if (appState.activeTab === "overview") {
+          focusView.style.display = "none";
+          overviewView.style.display = "flex";
+          renderOverviewDashboard();
+          return;
+        }
+
+        focusView.style.display = "flex";
+        overviewView.style.display = "none";
+
+        const cat = getCurrentCategory();
+        if (!cat) return;
+
+        document.getElementById("active-cat-dot").style.background = cat.color;
+        document.getElementById("active-cat-name").textContent = cat.name;
+        document.getElementById("metric-cat-time-label").textContent = `${cat.name} Total`;
+        document.getElementById("metric-cat-sessions-label").textContent = `${cat.name} Sessions`;
+        document.getElementById("cat-history-heading").textContent = `Recent Sessions — ${cat.name}`;
+
+        const todaySec = appState.sessions
+          .filter((s) => isTodayISO(s.completedAt))
+          .reduce((sum, s) => sum + s.durationSec, 0);
+
+        const catSessions = appState.sessions.filter((s) => s.categoryId === cat.id);
+        const catTotalSec = catSessions.reduce((sum, s) => sum + s.durationSec, 0);
+
+        document.getElementById("metric-today").textContent = formatHumanDuration(todaySec);
+        document.getElementById("metric-cat-time").textContent = formatHumanDuration(catTotalSec);
+        document.getElementById("metric-cat-sessions").textContent = String(catSessions.length);
+
+        const listEl = document.getElementById("cat-session-list");
+        if (catSessions.length === 0) {
+          listEl.innerHTML = `<div class="empty-state">No completed sessions in ${escapeHTML(cat.name)} yet. Start the timer to log your first session.</div>`;
+        } else {
+          listEl.innerHTML = "";
+          catSessions.forEach((s) => {
+            const modeLabel = s.mode === "stopwatch" ? "Stopwatch" : (s.mode === "animedoro" ? "Animedoro" : "Countdown");
+            const row = document.createElement("div");
+            row.className = "session-item";
+            row.innerHTML = `
+              <div class="session-meta">
+                <span class="session-duration">${formatHumanDuration(s.durationSec)}</span>
+                <span class="session-badge">${modeLabel}</span>
+                <span class="session-time">${formatSessionTimestamp(s.completedAt)}</span>
+              </div>
+              <button type="button" class="text-btn danger" aria-label="Delete session">Delete</button>
+            `;
+            row.querySelector("button").addEventListener("click", () => deleteSessionById(s.id));
+            listEl.appendChild(row);
+          });
+        }
+      }
+
+      function renderOverviewDashboard() {
+        const totalSec = appState.sessions.reduce((sum, s) => sum + s.durationSec, 0);
+        const todaySec = appState.sessions
+          .filter((s) => isTodayISO(s.completedAt))
+          .reduce((sum, s) => sum + s.durationSec, 0);
+
+        document.getElementById("dash-total-time").textContent = formatHumanDuration(totalSec);
+        document.getElementById("dash-today-time").textContent = formatHumanDuration(todaySec);
+        document.getElementById("dash-total-sessions").textContent = String(appState.sessions.length);
+        document.getElementById("dash-active-cats").textContent = String(appState.categories.length);
+
+        const breakdownMap = new Map();
+        appState.categories.forEach((cat) => {
+          breakdownMap.set(cat.id, {
+            id: cat.id,
+            name: cat.name,
+            color: cat.color,
+            totalSec: 0,
+            count: 0,
+            archived: false
+          });
+        });
+
+        appState.sessions.forEach((s) => {
+          if (!breakdownMap.has(s.categoryId)) {
+            breakdownMap.set(s.categoryId, {
+              id: s.categoryId,
+              name: s.categoryName || "Deleted Category",
+              color: s.categoryColor || "#94a3b8",
+              totalSec: 0,
+              count: 0,
+              archived: true
+            });
+          }
+          const entry = breakdownMap.get(s.categoryId);
+          entry.totalSec += s.durationSec;
+          entry.count += 1;
+        });
+
+        const breakdownList = document.getElementById("dash-breakdown-list");
+        breakdownList.innerHTML = "";
+        breakdownMap.forEach((item) => {
+          const pct = totalSec > 0 ? Math.round((item.totalSec / totalSec) * 100) : 0;
+          const row = document.createElement("div");
+          row.className = "breakdown-row";
+          row.innerHTML = `
+            <div class="breakdown-top">
+              <div class="breakdown-name">
+                <span class="tab-dot" style="background:${item.color};"></span>
+                <span>${escapeHTML(item.name)}</span>
+                ${item.archived ? '<span class="archived-tag">Archived</span>' : ""}
+              </div>
+              <span style="font-variant-numeric:tabular-nums;color:var(--text-secondary);">
+                <strong>${formatHumanDuration(item.totalSec)}</strong> (${item.count} ${item.count === 1 ? "session" : "sessions"})
+              </span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" style="width:${pct}%;background:${item.color};"></div>
+            </div>
+          `;
+          breakdownList.appendChild(row);
+        });
+
+        const allList = document.getElementById("dash-all-sessions-list");
+        if (appState.sessions.length === 0) {
+          allList.innerHTML = `<div class="empty-state">No recorded study sessions yet.</div>`;
+        } else {
+          allList.innerHTML = "";
+          appState.sessions.forEach((s) => {
+            const liveCat = appState.categories.find((c) => c.id === s.categoryId);
+            const displayName = liveCat ? liveCat.name : (s.categoryName || "Archived");
+            const displayColor = liveCat ? liveCat.color : (s.categoryColor || "#94a3b8");
+            const row = document.createElement("div");
+            row.className = "session-item";
+            row.innerHTML = `
+              <div class="session-meta">
+                <span class="tab-dot" style="background:${displayColor};"></span>
+                <span style="font-weight:600;">${escapeHTML(displayName)}</span>
+                <span class="session-duration">${formatHumanDuration(s.durationSec)}</span>
+                <span class="session-time">${formatSessionTimestamp(s.completedAt)}</span>
+              </div>
+              <button type="button" class="text-btn danger" aria-label="Delete session">Delete</button>
+            `;
+            row.querySelector("button").addEventListener("click", () => deleteSessionById(s.id));
+            allList.appendChild(row);
+          });
+        }
+      }
+
+      function renderAllViews() {
+        renderTabs();
+        renderFocusView();
+        updateTimerUI();
+      }
+
+      function deleteSessionById(sessionId) {
+        appState.sessions = appState.sessions.filter((s) => s.id !== sessionId);
+        saveState();
+        renderAllViews();
+        showToast("Session deleted.");
+      }
+
+      /* =========================================================================
+         9. CATEGORY MANAGEMENT
+      ========================================================================= */
+      function promptAddCategory() {
+        let selectedColor = COLOR_PALETTE[appState.categories.length % COLOR_PALETTE.length];
+        openModal({
+          title: "Add New Subject / Category",
+          body: "Create an independent study category with its own session log and totals.",
+          extraHTML: `
+            <input type="text" class="modal-input" id="new-cat-input" placeholder="e.g., Anatomy, Physiology, Deep Work..." maxlength="32" />
+            <div class="color-picker-row" id="modal-color-picker">
+              ${COLOR_PALETTE.map((c) => `<button type="button" class="color-swatch-btn ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c};"></button>`).join("")}
+            </div>
+          `,
+          actions: [
+            { label: "Cancel", onClick: closeModal },
+            {
+              label: "Create Category",
+              primary: true,
+              onClick: () => {
+                const name = document.getElementById("new-cat-input").value.trim();
+                if (!name) {
+                  showToast("Please enter a category name.");
+                  return;
+                }
+                const newCat = {
+                  id: "cat-" + Date.now(),
+                  name,
+                  color: selectedColor
+                };
+                appState.categories.push(newCat);
+                appState.activeTab = newCat.id;
+                saveState();
+                closeModal();
+                renderAllViews();
+                showToast(`Created "${name}".`);
+              }
+            }
+          ]
+        });
+
+        setTimeout(() => {
+          const input = document.getElementById("new-cat-input");
+          if (input) input.focus();
+          document.querySelectorAll("#modal-color-picker .color-swatch-btn").forEach((btn) => {
+            btn.addEventListener("click", () => {
+              document.querySelectorAll("#modal-color-picker .color-swatch-btn").forEach((b) => b.classList.remove("selected"));
+              btn.classList.add("selected");
+              selectedColor = btn.dataset.color;
+            });
+          });
+        }, 30);
+      }
+
+      function promptRenameCategory() {
+        const cat = getCurrentCategory();
+        if (!cat) return;
+        openModal({
+          title: "Rename Category",
+          body: `Update the display name for "${escapeHTML(cat.name)}".`,
+          extraHTML: `<input type="text" class="modal-input" id="rename-cat-input" value="${escapeHTML(cat.name)}" maxlength="32" />`,
+          actions: [
+            { label: "Cancel", onClick: closeModal },
+            {
+              label: "Save Name",
+              primary: true,
+              onClick: () => {
+                const nextName = document.getElementById("rename-cat-input").value.trim();
+                if (!nextName) return;
+                cat.name = nextName;
+                appState.sessions.forEach((s) => {
+                  if (s.categoryId === cat.id) s.categoryName = nextName;
+                });
+                saveState();
+                closeModal();
+                renderAllViews();
+                showToast(`Renamed to "${nextName}".`);
+              }
+            }
+          ]
+        });
+        setTimeout(() => document.getElementById("rename-cat-input")?.focus(), 30);
+      }
+
+      function promptDeleteCategory() {
+        if (appState.categories.length <= 1) {
+          showToast("At least one active category must remain.");
+          return;
+        }
+        const cat = getCurrentCategory();
+        if (!cat) return;
+        const catSessionCount = appState.sessions.filter((s) => s.categoryId === cat.id).length;
+
+        openModal({
+          title: `Delete "${escapeHTML(cat.name)}"?`,
+          body: catSessionCount > 0
+            ? `This tab has <strong>${catSessionCount} recorded ${catSessionCount === 1 ? "session" : "sessions"}</strong>. Removing the tab will preserve your past sessions in the <strong>Overview Dashboard</strong> as an archived subject so no study history is lost.`
+            : `Remove the "${escapeHTML(cat.name)}" category tab?`,
+          actions: [
+            { label: "Cancel", onClick: closeModal },
+            {
+              label: "Remove Tab (Preserve History)",
+              danger: true,
+              onClick: () => {
+                appState.categories = appState.categories.filter((c) => c.id !== cat.id);
+                appState.activeTab = appState.categories[0].id;
+                saveState();
+                closeModal();
+                renderAllViews();
+                showToast(`Removed "${cat.name}" tab. Historical data preserved in Overview.`);
+              }
+            }
+          ]
+        });
+      }
+
+      /* =========================================================================
+         10. APPEARANCE SETTINGS, SKIN SWITCHING & CUSTOM WALLPAPERS
+      ========================================================================= */
+      function setTimerMode(mode) {
+        resetTimer();
+        timerState.mode = mode;
+
+        document.getElementById("mode-countdown-btn").classList.toggle("active", mode === "countdown");
+        document.getElementById("mode-animedoro-btn").classList.toggle("active", mode === "animedoro");
+        document.getElementById("mode-stopwatch-btn").classList.toggle("active", mode === "stopwatch");
+
+        const phaseBar = document.getElementById("animedoro-phase-bar");
+        const presetsRow = document.getElementById("presets-container");
+
+        if (mode === "animedoro") {
+          phaseBar.style.display = "flex";
+          presetsRow.style.display = "none";
+          switchAnimedoroPhase("focus");
+        } else if (mode === "countdown") {
+          phaseBar.style.display = "none";
+          presetsRow.style.display = "flex";
+          timerState.targetDurationSec = 25 * 60;
+          document.querySelectorAll(".preset-chip").forEach((c) => {
+            c.classList.toggle("active", c.dataset.mins === "25");
+          });
+        } else {
+          phaseBar.style.display = "none";
+          presetsRow.style.display = "none";
+        }
+        updateTimerUI();
+      }
+
+      async function activateAnimedoroExperience(enable) {
+        appState.settings.skin = enable ? "animedoro" : "classic";
+        if (enable && !appState.settings.hasCustomBg) {
+          appState.settings.scene = "sakura-twilight";
+        } else if (!enable && !appState.settings.hasCustomBg && appState.settings.scene === "sakura-twilight") {
+          appState.settings.scene = "rainy-evening";
+        }
+        saveState();
+        applyAppearanceSettings();
+        if (enable && timerState.mode !== "animedoro") {
+          setTimerMode("animedoro");
+          showToast("Switched to Flocus Animedoro style & 40m/20m workflow!");
+        } else if (!enable && timerState.mode === "animedoro") {
+          setTimerMode("countdown");
+          showToast("Restored Classic Studio appearance.");
+        }
+      }
+
+      function applyAppearanceSettings() {
+        const s = appState.settings;
+        const root = document.documentElement;
+        root.style.setProperty("--bg-darkness", (!s.hasCustomBg && s.scene === "solid") ? "0" : (s.darkness / 100).toFixed(2));
+        root.style.setProperty("--bg-blur", `${s.blur}px`);
+        root.style.setProperty("--glass-opacity", (s.glassOpacity / 100).toFixed(2));
+        root.style.setProperty("--timer-weight", String(s.timerWeight));
+
+        const isAnime = s.skin === "animedoro";
+        document.body.classList.toggle("theme-animedoro", isAnime);
+        document.getElementById("brand-mode-badge").textContent = isAnime ? "Animedoro" : "Focus v2";
+        document.getElementById("animedoro-quick-label").textContent = isAnime ? "Classic Look" : "Animedoro";
+
+        document.querySelectorAll(".skin-card").forEach((card) => {
+          card.classList.toggle("active", card.dataset.skin === s.skin);
+        });
+
+        document.getElementById("slider-darkness").value = s.darkness;
+        document.getElementById("val-darkness").textContent = `${s.darkness}%`;
+
+        document.getElementById("slider-blur").value = s.blur;
+        document.getElementById("val-blur").textContent = `${s.blur}px`;
+
+        document.getElementById("slider-glass").value = s.glassOpacity;
+        document.getElementById("val-glass").textContent = `${s.glassOpacity}%`;
+
+        document.getElementById("slider-weight").value = s.timerWeight;
+        document.getElementById("val-weight").textContent = String(s.timerWeight);
+
+        document.getElementById("toggle-sound").checked = Boolean(s.soundEnabled);
+        document.getElementById("sound-type").value = s.soundType;
+        document.getElementById("sound-repeat").value = String(s.soundRepeat || 1);
+        document.getElementById("slider-volume").value = s.soundVolume;
+        document.getElementById("val-volume").textContent = `${s.soundVolume}%`;
+        document.getElementById("start-skin").value = s.startSkin || "";
+        document.getElementById("start-scene").value = s.startScene || "";
+        document.getElementById("start-mode").value = s.startMode || "countdown";
+        document.getElementById("start-minutes").value = s.startMinutes || 25;
+
+        document.querySelectorAll(".scene-card").forEach((card) => {
+          card.classList.toggle("active", !s.hasCustomBg && card.dataset.scene === s.scene);
+        });
+
+        document.getElementById("remove-custom-bg-btn").style.display = s.hasCustomBg ? "inline-flex" : "none";
+
+        const isSolid = !s.hasCustomBg && s.scene === "solid";
+        const solid = (s.solidColor || "#1e293b").toLowerCase();
+        const hex = solid.replace("#", "");
+        const n = parseInt(hex.length === 3 ? hex.split("").map((x) => x + x).join("") : hex, 16) || 0;
+        const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+        document.body.classList.toggle("light-bg", isSolid && lum > 0.62);
+        document.querySelectorAll(".solid-swatch").forEach((b) => {
+          b.classList.toggle("active", isSolid && b.dataset.color.toLowerCase() === solid);
+        });
+        document.getElementById("solid-color-input").value = solid.length === 7 ? solid : "#1e293b";
+      }
+
+      async function restoreCustomBackgroundIfNeeded() {
+        const imgEl = document.getElementById("custom-bg-img");
+        if (!appState.settings.hasCustomBg) {
+          imgEl.style.display = "none";
+          sceneCanvas.style.display = "block";
+          return;
+        }
+        const blob = await loadAssetFromDB("custom_wallpaper");
+        if (blob) {
+          if (customBgObjectUrl) URL.revokeObjectURL(customBgObjectUrl);
+          customBgObjectUrl = typeof blob === "string" ? blob : URL.createObjectURL(blob);
+          imgEl.src = customBgObjectUrl;
+          imgEl.style.display = "block";
+          sceneCanvas.style.display = "none";
+        } else {
+          appState.settings.hasCustomBg = false;
+          saveState();
+          imgEl.style.display = "none";
+          sceneCanvas.style.display = "block";
+        }
+        applyAppearanceSettings();
+      }
+
+      /* =========================================================================
+         11. JSON & CSV EXPORT / IMPORT
+      ========================================================================= */
+      function exportJSONBackup() {
+        const payload = {
+          app: "StudyScape Focus Timer v2",
+          exportedAt: new Date().toISOString(),
+          state: appState
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        triggerDownload(blob, `studyscape-backup-${new Date().toISOString().slice(0, 10)}.json`);
+        showToast("JSON backup downloaded.");
+      }
+
+      function exportCSVHistory() {
+        const headers = ["Session ID", "Category", "Mode", "Duration (Minutes)", "Duration (Seconds)", "Completed At"];
+        const rows = appState.sessions.map((s) => [
+          s.id,
+          `"${(s.categoryName || "").replace(/"/g, '""')}"`,
+          s.mode,
+          (s.durationSec / 60).toFixed(2),
+          s.durationSec,
+          s.completedAt
+        ]);
+        const csvContent = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        triggerDownload(blob, `studyscape-sessions-${new Date().toISOString().slice(0, 10)}.csv`);
+        showToast("CSV session history downloaded.");
+      }
+
+      function triggerDownload(blob, filename) {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+
+      /* =========================================================================
+         12. MODAL & TOAST HELPERS
+      ========================================================================= */
+      function openModal({ title, body, extraHTML = "", actions = [] }) {
+        const modal = document.getElementById("app-modal");
+        document.getElementById("modal-title").innerHTML = title;
+        document.getElementById("modal-body").innerHTML = body;
+        document.getElementById("modal-extra").innerHTML = extraHTML;
+
+        const actionsEl = document.getElementById("modal-actions");
+        actionsEl.innerHTML = "";
+        actions.forEach((act) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = act.primary ? "btn-primary" : "btn-outline";
+          if (act.primary) {
+            btn.style.padding = "9px 18px";
+            btn.style.fontSize = "0.86rem";
+          }
+          if (act.danger) {
+            btn.style.borderColor = "rgba(248,113,113,0.55)";
+            btn.style.color = "#fecaca";
+            btn.style.background = "rgba(248,113,113,0.2)";
+          }
+          btn.textContent = act.label;
+          btn.addEventListener("click", act.onClick);
+          actionsEl.appendChild(btn);
+        });
+
+        document.getElementById("drawer-backdrop").classList.add("open");
+        modal.classList.add("open");
+      }
+
+      function closeModal() {
+        document.getElementById("app-modal").classList.remove("open");
+        if (!document.getElementById("settings-drawer").classList.contains("open")) {
+          document.getElementById("drawer-backdrop").classList.remove("open");
+        }
+      }
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const toast = document.getElementById("toast");
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 3200);
+      }
+
+      function escapeHTML(str) {
+        return String(str)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      /* =========================================================================
+         13. EVENT LISTENERS WIRING
+      ========================================================================= */
+      function bindEvents() {
+        document.getElementById("overview-tab-btn").addEventListener("click", () => {
+          appState.activeTab = "overview";
+          saveState();
+          renderAllViews();
+        });
+
+        document.getElementById("add-category-btn").addEventListener("click", promptAddCategory);
+        document.getElementById("rename-cat-btn").addEventListener("click", promptRenameCategory);
+        document.getElementById("delete-cat-btn").addEventListener("click", promptDeleteCategory);
+
+        // Quick Animedoro toggle in top bar
+        document.getElementById("animedoro-quick-btn").addEventListener("click", () => {
+          const next = appState.settings.skin !== "animedoro";
+          activateAnimedoroExperience(next);
+        });
+
+        // Skin cards inside settings drawer
+        document.querySelectorAll(".skin-card").forEach((card) => {
+          card.addEventListener("click", () => {
+            activateAnimedoroExperience(card.dataset.skin === "animedoro");
+          });
+        });
+
+        // Mode switching
+        document.getElementById("mode-countdown-btn").addEventListener("click", () => setTimerMode("countdown"));
+        document.getElementById("mode-animedoro-btn").addEventListener("click", () => setTimerMode("animedoro"));
+        document.getElementById("mode-stopwatch-btn").addEventListener("click", () => setTimerMode("stopwatch"));
+
+        // Animedoro phases
+        document.getElementById("phase-study-btn").addEventListener("click", () => switchAnimedoroPhase("focus"));
+        document.getElementById("phase-anime-btn").addEventListener("click", () => switchAnimedoroPhase("anime"));
+
+        // Presets
+        document.querySelectorAll(".preset-chip").forEach((chip) => {
+          chip.addEventListener("click", () => {
+            const mins = parseInt(chip.dataset.mins, 10);
+            resetTimer();
+            timerState.targetDurationSec = mins * 60;
+            document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+            chip.classList.add("active");
+            updateTimerUI();
+          });
+        });
+
+        document.getElementById("set-custom-duration-btn").addEventListener("click", () => {
+          const val = parseInt(document.getElementById("custom-minutes-input").value, 10);
+          if (!val || val < 1 || val > 600) {
+            showToast("Enter a custom duration between 1 and 600 minutes.");
+            return;
+          }
+          resetTimer();
+          timerState.targetDurationSec = val * 60;
+          document.querySelectorAll(".preset-chip").forEach((c) => c.classList.remove("active"));
+          updateTimerUI();
+          showToast(`Timer set to ${val} minutes.`);
+        });
+
+        // Transport
+        document.getElementById("start-pause-btn").addEventListener("click", toggleStartPause);
+        document.getElementById("reset-btn").addEventListener("click", resetTimer);
+        document.getElementById("complete-session-btn").addEventListener("click", logCurrentSessionEarly);
+
+        // Clear category history
+        document.getElementById("clear-cat-history-btn").addEventListener("click", () => {
+          const cat = getCurrentCategory();
+          if (!cat) return;
+          const count = appState.sessions.filter((s) => s.categoryId === cat.id).length;
+          if (count === 0) {
+            showToast("No sessions to clear in this category.");
+            return;
+          }
+          openModal({
+            title: `Clear ${escapeHTML(cat.name)} History?`,
+            body: `This will permanently delete all ${count} recorded sessions for <strong>${escapeHTML(cat.name)}</strong>.`,
+            actions: [
+              { label: "Cancel", onClick: closeModal },
+              {
+                label: "Clear Category History",
+                danger: true,
+                onClick: () => {
+                  appState.sessions = appState.sessions.filter((s) => s.categoryId !== cat.id);
+                  saveState();
+                  closeModal();
+                  renderAllViews();
+                  showToast(`Cleared ${cat.name} history.`);
+                }
+              }
+            ]
+          });
+        });
+
+        // Clear ALL history
+        document.getElementById("clear-all-history-btn").addEventListener("click", () => {
+          if (appState.sessions.length === 0) {
+            showToast("Session history is already empty.");
+            return;
+          }
+          openModal({
+            title: "Clear Entire Study History?",
+            body: `This will permanently delete all <strong>${appState.sessions.length} sessions</strong> across all subjects. Consider exporting a JSON backup first.`,
+            actions: [
+              { label: "Cancel", onClick: closeModal },
+              {
+                label: "Delete All History",
+                danger: true,
+                onClick: () => {
+                  appState.sessions = [];
+                  appState.animeEpisodesEarned = 0;
+                  saveState();
+                  closeModal();
+                  renderAllViews();
+                  showToast("All session history cleared.");
+                }
+              }
+            ]
+          });
+        });
+
+        // PiP & Fullscreen
+        document.getElementById("pip-btn").addEventListener("click", openDocumentPiP);
+        fullscreenBtn.addEventListener("click", toggleFullscreen);
+
+        // Settings Drawer
+        const drawer = document.getElementById("settings-drawer");
+        const backdrop = document.getElementById("drawer-backdrop");
+
+        document.getElementById("settings-btn").addEventListener("click", () => {
+          drawer.classList.add("open");
+          backdrop.classList.add("open");
+        });
+
+        const closeDrawer = () => {
+          drawer.classList.remove("open");
+          if (!document.getElementById("app-modal").classList.contains("open")) {
+            backdrop.classList.remove("open");
+          }
+        };
+
+        document.getElementById("close-settings-btn").addEventListener("click", closeDrawer);
+        backdrop.addEventListener("click", () => {
+          closeDrawer();
+          closeModal();
+        });
+
+        // Scene selection
+        document.querySelectorAll(".scene-card").forEach((card) => {
+          card.addEventListener("click", async () => {
+            appState.settings.scene = card.dataset.scene;
+            appState.settings.hasCustomBg = false;
+            saveState();
+            await restoreCustomBackgroundIfNeeded();
+            applyAppearanceSettings();
+          });
+        });
+
+        // Solid colour background
+        const setSolid = (color) => {
+          appState.settings.scene = "solid";
+          appState.settings.solidColor = color;
+          appState.settings.hasCustomBg = false;
+          saveState();
+          restoreCustomBackgroundIfNeeded().then(applyAppearanceSettings);
+        };
+        document.querySelectorAll(".solid-swatch").forEach((b) => {
+          b.addEventListener("click", () => setSolid(b.dataset.color));
+        });
+        document.getElementById("solid-color-input").addEventListener("input", (e) => setSolid(e.target.value));
+
+        // Custom wallpaper upload
+        document.getElementById("bg-upload-input").addEventListener("change", async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          if (!file.type.startsWith("image/")) {
+            showToast("Please select a valid image file.");
+            return;
+          }
+          const saved = await saveAssetToDB("custom_wallpaper", file);
+          if (saved) {
+            appState.settings.hasCustomBg = true;
+            saveState();
+            await restoreCustomBackgroundIfNeeded();
+            showToast("Custom background saved locally.");
+          } else {
+            const reader = new FileReader();
+            reader.onload = () => {
+              const imgEl = document.getElementById("custom-bg-img");
+              imgEl.src = reader.result;
+              imgEl.style.display = "block";
+              sceneCanvas.style.display = "none";
+              showToast("Loaded custom background for this session.");
+            };
+            reader.readAsDataURL(file);
+          }
+          e.target.value = "";
+        });
+
+        document.getElementById("remove-custom-bg-btn").addEventListener("click", async () => {
+          await deleteAssetFromDB("custom_wallpaper");
+          appState.settings.hasCustomBg = false;
+          saveState();
+          await restoreCustomBackgroundIfNeeded();
+          showToast("Restored built-in aesthetic scene.");
+        });
+
+        // Sliders
+        document.getElementById("slider-darkness").addEventListener("input", (e) => {
+          appState.settings.darkness = Number(e.target.value);
+          applyAppearanceSettings();
+          saveState();
+        });
+
+        document.getElementById("slider-blur").addEventListener("input", (e) => {
+          appState.settings.blur = Number(e.target.value);
+          applyAppearanceSettings();
+          saveState();
+        });
+
+        document.getElementById("slider-glass").addEventListener("input", (e) => {
+          appState.settings.glassOpacity = Number(e.target.value);
+          applyAppearanceSettings();
+          saveState();
+        });
+
+        document.getElementById("slider-weight").addEventListener("input", (e) => {
+          appState.settings.timerWeight = Number(e.target.value);
+          applyAppearanceSettings();
+          saveState();
+        });
+
+        // Startup defaults
+        const bindSetting = (id, key, parse, msg) => {
+          document.getElementById(id).addEventListener("change", (e) => {
+            appState.settings[key] = parse(e.target.value);
+            saveState();
+            if (msg) showToast(msg);
+          });
+        };
+        bindSetting("start-skin", "startSkin", (v) => v, "Default theme saved.");
+        bindSetting("start-scene", "startScene", (v) => v, "Default background saved.");
+        bindSetting("start-mode", "startMode", (v) => v, "Default timer mode saved.");
+        bindSetting("start-minutes", "startMinutes", (v) => Math.max(1, Math.min(600, parseInt(v, 10) || 25)), "Default length saved.");
+
+        // Sound choice, repeat & volume
+        const previewSound = () => {
+          const prev = appState.settings.soundEnabled;
+          appState.settings.soundEnabled = true;
+          playCompletionChime();
+          appState.settings.soundEnabled = prev;
+        };
+        bindSetting("sound-type", "soundType", (v) => v);
+        bindSetting("sound-repeat", "soundRepeat", (v) => parseInt(v, 10) || 1);
+        document.getElementById("sound-type").addEventListener("change", previewSound);
+        document.getElementById("sound-repeat").addEventListener("change", previewSound);
+        document.getElementById("slider-volume").addEventListener("input", (e) => {
+          appState.settings.soundVolume = Number(e.target.value);
+          document.getElementById("val-volume").textContent = `${e.target.value}%`;
+          saveState();
+        });
+        document.getElementById("slider-volume").addEventListener("change", previewSound);
+
+        // Sound toggle & test
+        document.getElementById("toggle-sound").addEventListener("change", (e) => {
+          appState.settings.soundEnabled = e.target.checked;
+          saveState();
+        });
+
+        document.getElementById("test-sound-btn").addEventListener("click", () => {
+          const prev = appState.settings.soundEnabled;
+          appState.settings.soundEnabled = true;
+          playCompletionChime();
+          appState.settings.soundEnabled = prev;
+        });
+
+        // Export / Import
+        document.getElementById("export-json-btn").addEventListener("click", exportJSONBackup);
+        document.getElementById("export-csv-btn").addEventListener("click", exportCSVHistory);
+
+        document.getElementById("import-json-input").addEventListener("change", (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = () => {
+            try {
+              const parsed = JSON.parse(reader.result);
+              const incoming = parsed.state || parsed;
+              if (!Array.isArray(incoming.categories) || !Array.isArray(incoming.sessions)) {
+                throw new Error("Invalid backup structure");
+              }
+              appState.categories = incoming.categories;
+              appState.sessions = incoming.sessions;
+              if (typeof incoming.animeEpisodesEarned === "number") {
+                appState.animeEpisodesEarned = incoming.animeEpisodesEarned;
+              }
+              if (incoming.settings) {
+                appState.settings = { ...DEFAULT_SETTINGS, ...incoming.settings, hasCustomBg: false };
+              }
+              appState.activeTab = appState.categories[0]?.id || "overview";
+              saveState();
+              applyAppearanceSettings();
+              renderAllViews();
+              showToast(`Imported ${appState.sessions.length} sessions successfully.`);
+            } catch (err) {
+              showToast("Invalid JSON backup file.");
+            }
+          };
+          reader.readAsText(file);
+          e.target.value = "";
+        });
+
+        // Compatibility Info Modal
+        document.getElementById("compat-info-btn").addEventListener("click", () => {
+          openModal({
+            title: "Device, iPad Safari & Notion Compatibility",
+            body: `
+              <ul style="padding-left:18px;display:flex;flex-direction:column;gap:8px;">
+                <li><strong>Accurate Background Timer:</strong> Uses hardware timestamps, so timer accuracy is preserved on iPad Safari, desktop browsers, and Notion embeds even when switching tabs or locking the screen.</li>
+                <li><strong>Picture-in-Picture (Mini Floating Window):</strong> <strong>Chrome, Edge, and Brave</strong> open an interactive mini timer with your scene behind it. <strong>Safari, iPad and Firefox</strong> use a video-style floating window instead (play/pause controls the timer where the browser supports it).</li>
+                <li><strong>Fullscreen Mode:</strong> Works on desktop browsers and iPad Safari (when not restricted by a parent Notion iframe sandbox).</li>
+                <li><strong>Local Privacy:</strong> All logs and custom wallpapers stay in your browser's localStorage and IndexedDB.</li>
+              </ul>
+            `,
+            actions: [{ label: "Close", primary: true, onClick: closeModal }]
+          });
+        });
+
+        document.addEventListener("keydown", (e) => {
+          const tag = document.activeElement?.tagName;
+          if (tag === "INPUT" || tag === "TEXTAREA") return;
+          if (e.code === "Space") {
+            e.preventDefault();
+            toggleStartPause();
+          }
+        });
+
+        window.addEventListener("resize", resizeSceneCanvas);
+      }
+
+      /* =========================================================================
+         14. BOOTSTRAP
+      ========================================================================= */
+      async function init() {
+        loadState();
+        const st0 = appState.settings;
+        if (st0.startSkin) st0.skin = st0.startSkin;
+        if (st0.startScene) { st0.scene = st0.startScene; st0.hasCustomBg = false; }
+        resizeSceneCanvas();
+        applyAppearanceSettings();
+        await restoreCustomBackgroundIfNeeded();
+        bindEvents();
+        renderAllViews();
+        const st = appState.settings;
+        if (st.startMode && st.startMode !== "countdown") {
+          setTimerMode(st.startMode);
+        } else if (st.startMinutes && st.startMinutes !== 25) {
+          timerState.targetDurationSec = st.startMinutes * 60;
+          document.querySelectorAll(".preset-chip").forEach((c) => {
+            c.classList.toggle("active", c.dataset.mins === String(st.startMinutes));
+          });
+          updateTimerUI();
+        }
+        sceneAnimId = requestAnimationFrame(renderSceneLoop);
+      }
+
+      init();
+    })();
+  </script>
+</body>
+</html>
